@@ -1,0 +1,4306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SKYWATCH // Military Aircraft Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Major+Mono+Display&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg-0: #04060a;
+  --bg-1: #0a0e14;
+  --bg-2: #11161e;
+  --line: rgba(0, 255, 156, 0.18);
+  --line-strong: rgba(0, 255, 156, 0.4);
+  --green: #00ff9c;
+  --green-dim: #00b86f;
+  --amber: #ffae00;
+  --red: #ff3344;
+  --text: #c8d3df;
+  --text-dim: #6b7889;
+  --mono: 'JetBrains Mono', 'Courier New', monospace;
+  --display: 'Major Mono Display', 'JetBrains Mono', monospace;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; }
+body {
+  background: var(--bg-0); color: var(--text);
+  font-family: var(--mono); font-size: 12px; line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+body::before {
+  content: ''; position: fixed; inset: 0;
+  background: repeating-linear-gradient(0deg, transparent 0, transparent 2px, rgba(0,0,0,0.18) 2px, rgba(0,0,0,0.18) 3px);
+  pointer-events: none; z-index: 9999; mix-blend-mode: overlay;
+}
+body::after {
+  content: ''; position: fixed; inset: 0;
+  background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.55) 100%);
+  pointer-events: none; z-index: 9998;
+}
+#app {
+  display: grid; grid-template-columns: 1fr 360px;
+  grid-template-rows: 60px 1fr 32px;
+  height: 100vh; gap: 1px; background: var(--line);
+}
+.panel { background: var(--bg-1); position: relative; }
+header {
+  grid-column: 1 / -1; display: flex; align-items: center;
+  padding: 0 22px; gap: 24px; position: relative; overflow: hidden;
+}
+header::before {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(0,255,156,0.06), transparent);
+  animation: sweep 9s linear infinite;
+}
+@keyframes sweep { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+.brand {
+  font-family: var(--display); font-size: 19px;
+  letter-spacing: 0.18em; color: var(--green);
+  text-shadow: 0 0 14px rgba(0,255,156,0.55);
+}
+.brand-tag { font-size: 10px; color: var(--text-dim); letter-spacing: 0.32em; margin-left: 10px; }
+.meta { display: flex; gap: 26px; margin-left: auto; align-items: center; }
+.meta-item { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.meta-label { font-size: 9px; color: var(--text-dim); letter-spacing: 0.22em; text-transform: uppercase; }
+.meta-value { color: var(--green); font-weight: 500; font-size: 13px; font-variant-numeric: tabular-nums; }
+.meta-value.amber { color: var(--amber); }
+
+#map-container { position: relative; background: #04060a; overflow: hidden; }
+#globe {
+  width: 100%; height: 100%;
+  background:
+    radial-gradient(ellipse at 30% 40%, rgba(0,30,60,0.4) 0%, transparent 60%),
+    radial-gradient(ellipse at 70% 60%, rgba(0,255,156,0.08) 0%, transparent 50%),
+    #04060a;
+}
+#globe canvas { outline: none; }
+
+.plane3d {
+  width: 22px; height: 22px;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; pointer-events: auto;
+  transition: filter 0.2s; will-change: transform;
+}
+.plane3d svg {
+  filter: drop-shadow(0 0 4px currentColor);
+  transition: transform 0.4s ease-out;
+}
+.plane3d:hover { filter: brightness(1.4); z-index: 100; }
+.plane3d.selected svg { animation: pulse-marker 1.2s ease-in-out infinite; }
+@keyframes pulse-marker {
+  0%, 100% { filter: drop-shadow(0 0 6px currentColor); }
+  50% { filter: drop-shadow(0 0 16px currentColor) drop-shadow(0 0 8px currentColor); }
+}
+
+.globe-overlay {
+  position: absolute; z-index: 100;
+  background: rgba(10, 14, 20, 0.88);
+  border: 1px solid var(--line-strong);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4), 0 0 24px rgba(0,255,156,0.08);
+}
+.analysis-panel {
+  top: 16px; left: 16px; width: 380px;
+  max-height: calc(100vh - 200px);
+  display: flex; flex-direction: column;
+}
+.ap-header {
+  padding: 12px 14px; border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; gap: 10px;
+  background: linear-gradient(90deg, rgba(0,255,156,0.06), transparent);
+  cursor: pointer; user-select: none;
+}
+.ap-icon {
+  width: 8px; height: 8px; background: var(--green); border-radius: 50%;
+  box-shadow: 0 0 10px var(--green);
+  animation: blink 2.2s ease-in-out infinite;
+}
+.ap-title { flex: 1; font-size: 11px; letter-spacing: 0.28em; color: var(--green); text-transform: uppercase; }
+.ap-toggle { color: var(--text-dim); font-size: 13px; transition: transform 0.2s; }
+.analysis-panel.collapsed .ap-toggle { transform: rotate(-90deg); }
+.analysis-panel.collapsed .ap-body,
+.analysis-panel.collapsed .ap-footer { display: none; }
+.ap-body { flex: 1; overflow-y: auto; padding: 6px 0; }
+.ap-body::-webkit-scrollbar { width: 5px; }
+.ap-body::-webkit-scrollbar-track { background: transparent; }
+.ap-body::-webkit-scrollbar-thumb { background: var(--line-strong); }
+.ap-section { padding: 8px 14px 6px; }
+.ap-section-title {
+  font-size: 9px; letter-spacing: 0.28em; text-transform: uppercase;
+  margin-bottom: 6px; display: flex; align-items: center; gap: 8px;
+}
+.ap-section-title.critical { color: var(--red); text-shadow: 0 0 6px rgba(255,51,68,0.4); }
+.ap-section-title.high    { color: var(--amber); text-shadow: 0 0 6px rgba(255,174,0,0.3); }
+.ap-section-title.medium  { color: var(--green); }
+.ap-section-title.low     { color: var(--text-dim); }
+.ap-section-title .count { background: rgba(255,255,255,0.06); padding: 1px 6px; font-weight: 700; }
+.ap-item {
+  padding: 8px 10px; margin-bottom: 4px;
+  border-left: 2px solid transparent;
+  background: rgba(255,255,255,0.02);
+  cursor: pointer; transition: all 0.15s;
+}
+.ap-item:hover { background: rgba(0,255,156,0.05); border-left-color: var(--green); padding-left: 12px; }
+.ap-item.critical { border-left-color: var(--red); }
+.ap-item.high { border-left-color: var(--amber); }
+.ap-item.medium { border-left-color: var(--green-dim); }
+.ap-item-title { font-weight: 700; color: var(--text); font-size: 11px; margin-bottom: 3px; letter-spacing: 0.04em; }
+.ap-item-desc { color: var(--text-dim); font-size: 10px; line-height: 1.5; }
+.ap-item-tags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
+.ap-tag {
+  background: rgba(0,255,156,0.1); color: var(--green);
+  padding: 1px 5px; font-size: 8.5px; letter-spacing: 0.12em; text-transform: uppercase;
+}
+.ap-empty { padding: 30px 14px; text-align: center; color: var(--text-dim); font-size: 10px; letter-spacing: 0.15em; }
+.ap-footer {
+  padding: 8px 14px; border-top: 1px solid var(--line);
+  font-size: 9px; color: var(--text-dim); letter-spacing: 0.15em;
+  display: flex; justify-content: space-between;
+}
+
+.legend {
+  bottom: 14px; left: 14px; padding: 10px 14px;
+  font-size: 10px; letter-spacing: 0.1em;
+  display: flex; gap: 14px; flex-wrap: wrap; max-width: 380px;
+}
+.legend-item { display: flex; align-items: center; gap: 6px; color: var(--text-dim); text-transform: uppercase; }
+.legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+
+.globe-controls { bottom: 14px; right: 14px; display: flex; gap: 6px; z-index: 100; }
+.gc-btn {
+  width: 36px; height: 36px;
+  background: rgba(10,14,20,0.88);
+  border: 1px solid var(--line); color: var(--green);
+  cursor: pointer; font-family: var(--mono); font-size: 14px;
+  display: flex; align-items: center; justify-content: center;
+  transition: all 0.15s; backdrop-filter: blur(8px);
+}
+.gc-btn:hover { background: var(--green); color: var(--bg-0); box-shadow: 0 0 12px rgba(0,255,156,0.4); }
+.gc-btn.active { background: var(--green); color: var(--bg-0); }
+
+#sidepanel { display: flex; flex-direction: column; overflow: hidden; }
+.sp-header {
+  padding: 14px 16px; border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between;
+  background: linear-gradient(90deg, rgba(0,255,156,0.04), transparent);
+}
+.sp-title { font-size: 11px; letter-spacing: 0.28em; color: var(--green); }
+.sp-count { font-size: 18px; color: var(--amber); font-weight: 700; font-variant-numeric: tabular-nums; }
+.sp-controls { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.sp-input {
+  width: 100%; background: var(--bg-2); border: 1px solid var(--line);
+  color: var(--text); padding: 9px 11px;
+  font-family: var(--mono); font-size: 11px; outline: none; letter-spacing: 0.06em;
+}
+.sp-input:focus { border-color: var(--green); box-shadow: 0 0 0 1px var(--green), 0 0 12px rgba(0,255,156,0.2); }
+.sp-input::placeholder { color: var(--text-dim); }
+.sp-list { flex: 1; overflow-y: auto; padding: 4px 0; }
+.sp-list::-webkit-scrollbar { width: 6px; }
+.sp-list::-webkit-scrollbar-track { background: var(--bg-1); }
+.sp-list::-webkit-scrollbar-thumb { background: var(--line-strong); }
+.aircraft-row {
+  padding: 10px 16px; border-bottom: 1px solid rgba(0,255,156,0.05);
+  cursor: pointer; transition: background 0.12s;
+  display: flex; align-items: center; gap: 12px;
+}
+.aircraft-row:hover { background: rgba(0,255,156,0.05); }
+.aircraft-row.active { background: rgba(0,255,156,0.1); border-left: 2px solid var(--green); padding-left: 14px; }
+.ac-flag { width: 22px; text-align: center; font-size: 14px; }
+.ac-info { flex: 1; min-width: 0; overflow: hidden; }
+.ac-callsign { font-size: 12px; color: var(--green); font-weight: 700; letter-spacing: 0.06em; }
+.ac-country {
+  font-size: 9px; color: var(--text-dim); letter-spacing: 0.1em; text-transform: uppercase;
+  margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ac-stats { text-align: right; font-size: 10px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.ac-alt { color: var(--amber); font-weight: 500; }
+
+footer {
+  grid-column: 1 / -1; display: flex; align-items: center;
+  padding: 0 22px; gap: 26px;
+  font-size: 9.5px; letter-spacing: 0.18em; text-transform: uppercase;
+}
+.status-led {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--green); box-shadow: 0 0 8px var(--green);
+  animation: blink 2.2s ease-in-out infinite;
+}
+.status-led.amber { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+.status-led.red { background: var(--red); box-shadow: 0 0 8px var(--red); }
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+.status-item { display: flex; align-items: center; gap: 8px; color: var(--text-dim); }
+.status-item .val { color: var(--text); }
+.status-spacer { flex: 1; }
+
+.loading-overlay {
+  position: absolute; inset: 0;
+  background: rgba(4,6,10,0.88);
+  display: flex; align-items: center; justify-content: center;
+  flex-direction: column; gap: 18px;
+  z-index: 1000; pointer-events: none;
+  opacity: 0; transition: opacity 0.3s;
+}
+.loading-overlay.show { opacity: 1; }
+.radar {
+  width: 130px; height: 130px;
+  border: 1px solid var(--green); border-radius: 50%; position: relative;
+  box-shadow: 0 0 28px rgba(0,255,156,0.28), inset 0 0 28px rgba(0,255,156,0.12);
+}
+.radar::before, .radar::after { content: ''; position: absolute; border: 1px solid var(--line); border-radius: 50%; }
+.radar::before { inset: 22px; }
+.radar::after { inset: 44px; }
+.radar-cross { position: absolute; inset: 0; }
+.radar-cross::before, .radar-cross::after { content: ''; position: absolute; background: var(--line); }
+.radar-cross::before { left: 50%; top: 0; bottom: 0; width: 1px; transform: translateX(-50%); }
+.radar-cross::after { top: 50%; left: 0; right: 0; height: 1px; transform: translateY(-50%); }
+.radar-sweep {
+  position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0deg, rgba(0,255,156,0.6) 70deg, transparent 70deg);
+  animation: rotate 2.4s linear infinite;
+  mask: radial-gradient(circle, transparent 0%, black 100%);
+}
+@keyframes rotate { to { transform: rotate(360deg); } }
+.loading-text { color: var(--green); font-size: 11px; letter-spacing: 0.36em; animation: blink 1.5s ease-in-out infinite; }
+
+.mini-btn {
+  background: var(--bg-2); border: 1px solid var(--line);
+  color: var(--green); padding: 6px 12px;
+  font-family: var(--mono); font-size: 10px;
+  letter-spacing: 0.18em; cursor: pointer;
+  text-transform: uppercase; transition: all 0.15s; font-weight: 500;
+}
+.mini-btn:hover { background: var(--green); color: var(--bg-0); border-color: var(--green); box-shadow: 0 0 14px rgba(0,255,156,0.45); }
+
+.notice {
+  position: absolute; top: 18px; left: 50%; transform: translateX(-50%);
+  background: var(--bg-1); border: 1px solid var(--amber); color: var(--amber);
+  padding: 12px 22px; font-size: 11px; letter-spacing: 0.1em;
+  z-index: 500; max-width: 640px;
+  box-shadow: 0 0 28px rgba(255,174,0,0.3);
+}
+.notice strong { color: var(--amber); margin-right: 8px; }
+
+.empty { padding: 32px 16px; text-align: center; color: var(--text-dim); font-size: 11px; letter-spacing: 0.15em; }
+
+.info-popover {
+  position: fixed;
+  background: var(--bg-1);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 0 28px rgba(0,255,156,0.22);
+  padding: 12px 14px; min-width: 240px;
+  z-index: 1500; pointer-events: none;
+  font-size: 11px; display: none;
+}
+.ip-callsign {
+  font-size: 14px; color: var(--green); font-weight: 700; letter-spacing: 0.06em;
+  margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line);
+  text-shadow: 0 0 6px rgba(0,255,156,0.4);
+}
+.ip-row { display: flex; justify-content: space-between; padding: 2px 0; gap: 14px; }
+.ip-label { color: var(--text-dim); font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; }
+.ip-value { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
+
+/* ============================================================
+   NEW v3.0: TIMELINE SCRUBBER
+   ============================================================ */
+.timeline-bar {
+  position: absolute; left: 16px; right: 16px; bottom: 64px;
+  background: rgba(10, 14, 20, 0.92);
+  border: 1px solid var(--line-strong);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4), 0 0 24px rgba(0,255,156,0.08);
+  padding: 10px 14px;
+  z-index: 100;
+  display: flex; align-items: center; gap: 14px;
+  font-size: 11px;
+}
+.timeline-bar.replay-mode { border-color: var(--amber); box-shadow: 0 0 28px rgba(255,174,0,0.25); }
+.tl-status {
+  min-width: 84px;
+  display: flex; align-items: center; gap: 7px;
+  font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase;
+}
+.tl-status-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--green); box-shadow: 0 0 8px var(--green);
+  animation: blink 2s ease-in-out infinite;
+}
+.timeline-bar.replay-mode .tl-status-dot { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+.timeline-bar.replay-mode .tl-status-label { color: var(--amber); }
+.tl-status-label { color: var(--green); font-weight: 500; }
+.tl-controls { display: flex; gap: 4px; }
+.tl-btn {
+  width: 30px; height: 30px;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  color: var(--green);
+  cursor: pointer;
+  font-family: var(--mono); font-size: 12px;
+  display: flex; align-items: center; justify-content: center;
+  transition: all 0.15s;
+}
+.tl-btn:hover { background: var(--green); color: var(--bg-0); box-shadow: 0 0 8px rgba(0,255,156,0.4); }
+.tl-btn.active { background: var(--green); color: var(--bg-0); }
+.tl-btn.wide { width: auto; padding: 0 10px; font-size: 10px; letter-spacing: 0.12em; }
+.tl-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.tl-speed {
+  background: var(--bg-2); border: 1px solid var(--line);
+  color: var(--green);
+  font-family: var(--mono); font-size: 10px;
+  padding: 0 8px; height: 30px;
+  letter-spacing: 0.1em; cursor: pointer;
+  outline: none;
+}
+.tl-time {
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--amber);
+  min-width: 130px;
+  text-align: center;
+  letter-spacing: 0.08em;
+}
+.tl-slider-wrap { flex: 1; position: relative; height: 30px; display: flex; align-items: center; }
+.tl-slider {
+  -webkit-appearance: none; appearance: none;
+  width: 100%; height: 4px;
+  background: linear-gradient(90deg, var(--line), var(--line-strong));
+  outline: none; cursor: pointer;
+  margin: 0; padding: 0;
+}
+.tl-slider::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 14px; height: 14px; border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 8px var(--green);
+  cursor: grab;
+  border: 2px solid var(--bg-1);
+}
+.tl-slider::-moz-range-thumb {
+  width: 14px; height: 14px; border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 8px var(--green);
+  cursor: grab;
+  border: 2px solid var(--bg-1);
+}
+.timeline-bar.replay-mode .tl-slider::-webkit-slider-thumb { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+.timeline-bar.replay-mode .tl-slider::-moz-range-thumb { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+
+/* Event markers on the timeline */
+.tl-marks { position: absolute; inset: 0; pointer-events: none; }
+.tl-mark {
+  position: absolute; top: 50%; transform: translate(-50%, -50%);
+  width: 2px; height: 10px;
+  background: var(--amber);
+  box-shadow: 0 0 4px var(--amber);
+  pointer-events: auto; cursor: pointer;
+}
+.tl-mark.critical { background: var(--red); box-shadow: 0 0 4px var(--red); }
+.tl-mark.high { background: var(--amber); box-shadow: 0 0 4px var(--amber); }
+.tl-mark:hover { height: 14px; }
+
+/* ============================================================
+   NEW v3.0: TAB BAR in analysis panel
+   ============================================================ */
+.ap-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--line);
+  background: rgba(0,0,0,0.2);
+}
+.ap-tab {
+  flex: 1; padding: 10px 6px;
+  font-size: 9.5px; letter-spacing: 0.2em;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  cursor: pointer;
+  text-align: center;
+  border-right: 1px solid var(--line);
+  transition: all 0.15s;
+}
+.ap-tab:last-child { border-right: none; }
+.ap-tab:hover { color: var(--text); background: rgba(0,255,156,0.04); }
+.ap-tab.active { color: var(--green); background: rgba(0,255,156,0.08); box-shadow: inset 0 -2px 0 var(--green); }
+.ap-tab .tab-count {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 5px;
+  background: rgba(0,255,156,0.15);
+  color: var(--green);
+  font-size: 9px;
+  font-weight: 700;
+}
+.ap-tab.has-anomaly .tab-count { background: rgba(255,174,0,0.2); color: var(--amber); }
+
+/* Tab panels */
+.ap-pane { display: none; }
+.ap-pane.active { display: block; }
+
+/* Event items (time-windowed) */
+.event-item {
+  padding: 10px 12px;
+  margin: 0 0 4px;
+  border-left: 2px solid var(--amber);
+  background: rgba(255,255,255,0.02);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.event-item:hover { background: rgba(255,174,0,0.05); padding-left: 14px; }
+.event-item.critical { border-left-color: var(--red); }
+.event-item.high { border-left-color: var(--amber); }
+.event-item.medium { border-left-color: var(--green-dim); }
+.event-item.active-event { background: rgba(0,255,156,0.05); border-left-color: var(--green); }
+.event-header {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 4px; gap: 8px;
+}
+.event-title {
+  font-weight: 700; color: var(--text);
+  font-size: 11px; letter-spacing: 0.04em;
+}
+.event-duration {
+  font-size: 9px; color: var(--amber);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  padding: 1px 5px;
+  background: rgba(255,174,0,0.1);
+  white-space: nowrap;
+}
+.event-desc { color: var(--text-dim); font-size: 10px; line-height: 1.5; margin-bottom: 5px; }
+.event-meta {
+  display: flex; flex-wrap: wrap; gap: 4px;
+  font-size: 9px; color: var(--text-dim);
+}
+.event-confidence {
+  display: inline-block;
+  width: 60px; height: 3px;
+  background: var(--bg-2);
+  position: relative;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.event-confidence-fill {
+  position: absolute; left: 0; top: 0; height: 100%;
+  background: var(--green);
+}
+.event-tags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
+.event-tag {
+  background: rgba(0,255,156,0.1); color: var(--green);
+  padding: 1px 5px; font-size: 8.5px;
+  letter-spacing: 0.12em; text-transform: uppercase;
+}
+.event-tag.anomaly { background: rgba(255,51,68,0.15); color: var(--red); }
+
+/* Anomaly badge on aircraft list */
+.ac-anomaly-badge {
+  display: inline-block;
+  padding: 1px 5px;
+  background: rgba(255,174,0,0.2);
+  color: var(--amber);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+.aircraft-row.anomalous { background: rgba(255,174,0,0.04); }
+.aircraft-row.anomalous:hover { background: rgba(255,174,0,0.08); }
+
+/* Adjust legend position so it doesn't collide with timeline */
+.legend { bottom: 110px; }
+.globe-controls { bottom: 110px; }
+
+/* ============================================================
+   NEW v4.0: TOAST NOTIFICATIONS
+   ============================================================ */
+.toast-stack {
+  position: fixed; bottom: 180px; right: 20px;
+  display: flex; flex-direction: column; gap: 8px;
+  z-index: 2000; pointer-events: none;
+}
+.toast {
+  background: rgba(10, 14, 20, 0.95);
+  border: 1px solid var(--amber);
+  border-left: 3px solid var(--amber);
+  padding: 12px 16px;
+  min-width: 280px; max-width: 340px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.5), 0 0 20px rgba(255,174,0,0.25);
+  font-size: 11px;
+  cursor: pointer; pointer-events: auto;
+  animation: toast-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: opacity 0.4s, transform 0.4s;
+}
+.toast.critical { border-color: var(--red); border-left-color: var(--red); box-shadow: 0 8px 32px rgba(0,0,0,0.5), 0 0 20px rgba(255,51,68,0.3); }
+.toast.dismissing { opacity: 0; transform: translateX(20px); }
+.toast-header {
+  display: flex; align-items: center; gap: 8px;
+  margin-bottom: 4px;
+  font-size: 9px; letter-spacing: 0.2em;
+  color: var(--amber); text-transform: uppercase;
+}
+.toast.critical .toast-header { color: var(--red); }
+.toast-pulse {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--amber); box-shadow: 0 0 8px var(--amber);
+  animation: blink 1.5s ease-in-out infinite;
+}
+.toast.critical .toast-pulse { background: var(--red); box-shadow: 0 0 8px var(--red); }
+.toast-title { color: var(--text); font-weight: 700; font-size: 12px; margin-bottom: 3px; }
+.toast-body { color: var(--text-dim); font-size: 10px; line-height: 1.5; }
+.toast-hint { margin-top: 6px; font-size: 9px; color: var(--green); letter-spacing: 0.1em; }
+@keyframes toast-in {
+  from { transform: translateX(30px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+/* ============================================================
+   NEW v4.0: FADED LOW-CONFIDENCE EVENTS
+   ============================================================ */
+.event-item { transition: all 0.2s; }
+.event-item.low-confidence { opacity: 0.55; }
+.event-item.low-confidence:hover { opacity: 1; }
+
+/* Smoother pane transitions */
+.ap-pane { transition: opacity 0.2s; }
+.ap-pane:not(.active) { opacity: 0; pointer-events: none; }
+.ap-pane.active { opacity: 1; }
+
+/* ============================================================
+   NEW v4.0: CONTEXTUAL BEHAVIOR CHIP (hover popover)
+   ============================================================ */
+.ip-section {
+  margin-top: 10px; padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.ip-behavior {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 11px; font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--green);
+  margin-bottom: 6px;
+}
+.ip-behavior.warning { color: var(--amber); }
+.ip-behavior.alert { color: var(--red); }
+.ip-behavior-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: currentColor; box-shadow: 0 0 6px currentColor;
+}
+.ip-trend { display: flex; justify-content: space-between; padding: 2px 0; gap: 14px; }
+.ip-trend-label { color: var(--text-dim); font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; }
+.ip-trend-val { color: var(--text); font-size: 10px; font-variant-numeric: tabular-nums; }
+.ip-trend-val.up { color: var(--green); }
+.ip-trend-val.down { color: var(--amber); }
+.ip-trend-val.flat { color: var(--text-dim); }
+.ip-relative {
+  background: rgba(0,255,156,0.05);
+  padding: 6px 8px; margin-top: 6px;
+  font-size: 10px; color: var(--text);
+  border-left: 2px solid var(--green);
+  line-height: 1.4;
+}
+.ip-relative.warning { background: rgba(255,174,0,0.08); border-left-color: var(--amber); }
+
+/* Smoother aircraft marker transitions */
+.plane3d svg { transition: transform 0.8s cubic-bezier(0.4, 0, 0.2, 1); }
+
+/* ============================================================
+   NEW v5.0: OPERATION CARDS, TIMELINE UPGRADES, FAST MODE
+   ============================================================ */
+
+/* Operations tab — card styling */
+.op-card {
+  padding: 10px 12px;
+  margin: 0 0 4px;
+  border-left: 2px solid var(--green-dim);
+  background: rgba(255,255,255,0.02);
+  cursor: pointer;
+  transition: all 0.15s;
+  position: relative;
+}
+.op-card:hover { background: rgba(0,255,156,0.05); padding-left: 14px; }
+.op-card.selected { background: rgba(0,255,156,0.09); border-left-color: var(--green); padding-left: 14px; }
+.op-card.phase-STABLE { border-left-color: var(--green); }
+.op-card.phase-ACTIVE { border-left-color: var(--green-dim); }
+.op-card.phase-FORMING { border-left-color: var(--text-dim); opacity: 0.78; }
+.op-card.phase-FRAGMENTING { border-left-color: var(--amber); }
+.op-card.phase-ENDED { border-left-color: var(--text-dim); opacity: 0.55; }
+.op-card.risk-CRITICAL { border-left-color: var(--red); }
+.op-card.risk-HIGH { border-left-color: var(--amber); }
+
+.op-card-header {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: 10px; margin-bottom: 6px;
+}
+.op-card-title {
+  font-weight: 700; color: var(--text); font-size: 11px;
+  letter-spacing: 0.04em; line-height: 1.3; flex: 1;
+}
+.op-card-id {
+  font-size: 9px; color: var(--text-dim);
+  letter-spacing: 0.12em; font-family: var(--mono);
+  white-space: nowrap;
+}
+.op-card-badges { display: flex; gap: 4px; margin-bottom: 6px; flex-wrap: wrap; }
+.op-badge {
+  font-size: 8.5px; padding: 1px 6px;
+  letter-spacing: 0.14em; text-transform: uppercase;
+  font-weight: 700;
+}
+.op-badge-phase { background: rgba(0,255,156,0.12); color: var(--green); }
+.op-badge-phase.FORMING { background: rgba(107,120,137,0.2); color: var(--text-dim); }
+.op-badge-phase.FRAGMENTING { background: rgba(255,174,0,0.15); color: var(--amber); }
+.op-badge-phase.ENDED { background: rgba(107,120,137,0.15); color: var(--text-dim); }
+.op-badge-phase.STABLE { background: rgba(0,255,156,0.18); color: var(--green); }
+.op-badge-risk { background: rgba(0,255,156,0.1); color: var(--green); }
+.op-badge-risk.MEDIUM { background: rgba(255,174,0,0.12); color: var(--amber); }
+.op-badge-risk.HIGH { background: rgba(255,174,0,0.2); color: var(--amber); }
+.op-badge-risk.CRITICAL { background: rgba(255,51,68,0.2); color: var(--red); }
+
+.op-card-meta {
+  display: flex; gap: 10px; flex-wrap: wrap;
+  font-size: 10px; color: var(--text-dim);
+  font-variant-numeric: tabular-nums; margin-bottom: 5px;
+}
+.op-card-meta b { color: var(--text); font-weight: 500; }
+
+.op-card-confidence {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 9.5px; color: var(--text-dim);
+}
+.op-conf-bar {
+  flex: 1; height: 4px; background: var(--bg-2); position: relative; max-width: 110px;
+}
+.op-conf-fill {
+  position: absolute; left: 0; top: 0; height: 100%;
+  background: linear-gradient(90deg, var(--amber), var(--green));
+  transition: width 0.4s ease;
+}
+
+.op-card-evidence {
+  margin-top: 6px; font-size: 10px;
+  color: var(--text-dim); line-height: 1.5;
+}
+.op-card-evidence .ev-item { display: block; padding-left: 8px; position: relative; }
+.op-card-evidence .ev-item::before {
+  content: '›'; position: absolute; left: 0; color: var(--green-dim);
+}
+
+/* Operation detail inspector — shown when a card is selected */
+.op-inspector {
+  padding: 12px 14px;
+  background: rgba(0,255,156,0.04);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  font-size: 10px;
+}
+.op-insp-row { display: flex; justify-content: space-between; padding: 2px 0; gap: 12px; }
+.op-insp-label { color: var(--text-dim); letter-spacing: 0.1em; text-transform: uppercase; font-size: 9px; }
+.op-insp-val { color: var(--text); font-variant-numeric: tabular-nums; }
+.op-insp-section {
+  margin-top: 8px; padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+.op-insp-title {
+  font-size: 9px; letter-spacing: 0.2em;
+  color: var(--green); text-transform: uppercase;
+  margin-bottom: 4px;
+}
+.op-insp-title.warn { color: var(--amber); }
+.op-insp-list { display: flex; flex-direction: column; gap: 3px; }
+.op-insp-li { color: var(--text-dim); padding-left: 10px; position: relative; line-height: 1.5; }
+.op-insp-li::before { content: '•'; position: absolute; left: 0; color: var(--green-dim); }
+.op-insp-li.warn::before { color: var(--amber); }
+
+.op-metrics-grid {
+  display: grid; grid-template-columns: 1fr 1fr;
+  gap: 4px 12px; margin-top: 6px;
+}
+.op-metric {
+  display: flex; justify-content: space-between;
+  font-size: 9.5px; color: var(--text-dim);
+}
+.op-metric-val { color: var(--text); font-variant-numeric: tabular-nums; }
+.op-metric-bar {
+  width: 42px; height: 3px; background: var(--bg-2);
+  position: relative; display: inline-block; margin-left: 6px; vertical-align: middle;
+}
+.op-metric-bar-fill { position: absolute; left: 0; top: 0; height: 100%; background: var(--green); }
+
+/* Timeline upgrades — jump buttons + FAST MODE banner */
+.tl-jump {
+  width: 30px; height: 30px;
+  background: var(--bg-2); border: 1px solid var(--line);
+  color: var(--green); cursor: pointer;
+  font-family: var(--mono); font-size: 11px;
+  display: flex; align-items: center; justify-content: center;
+  transition: all 0.15s;
+}
+.tl-jump:hover { background: var(--green); color: var(--bg-0); box-shadow: 0 0 8px rgba(0,255,156,0.4); }
+
+.tl-speed-indicator {
+  position: absolute; top: 76px; left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 14px;
+  background: rgba(255,174,0,0.16);
+  border: 1px solid var(--amber);
+  color: var(--amber);
+  font-size: 10px; letter-spacing: 0.28em;
+  font-weight: 700;
+  z-index: 400;
+  box-shadow: 0 0 18px rgba(255,174,0,0.25);
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.3s;
+  animation: blink 1.8s ease-in-out infinite;
+}
+.tl-speed-indicator.show { opacity: 1; }
+
+/* Keyboard hint chip near timeline */
+.tl-kb-hint {
+  position: absolute; right: 16px; bottom: 102px;
+  font-size: 8.5px; letter-spacing: 0.15em;
+  color: var(--text-dim); text-transform: uppercase;
+  opacity: 0.5; pointer-events: none;
+  z-index: 90;
+}
+.tl-kb-hint kbd {
+  display: inline-block;
+  padding: 1px 5px; background: var(--bg-2);
+  border: 1px solid var(--line); color: var(--text);
+  font-family: var(--mono); font-size: 9px;
+  margin: 0 2px;
+}
+
+@media (max-width: 900px) {
+  #app { grid-template-columns: 1fr; grid-template-rows: 60px 1fr 240px 32px; }
+  .meta { gap: 14px; }
+  .meta-item:nth-child(3) { display: none; }
+  .brand-tag { display: none; }
+  .analysis-panel { width: calc(100% - 32px); max-height: 35vh; }
+  .timeline-bar { bottom: 252px; flex-wrap: wrap; }
+  .tl-slider-wrap { order: 10; flex-basis: 100%; }
+  .legend { bottom: 310px; }
+  .globe-controls { bottom: 310px; }
+}
+
+/* FILE:// BLOCKING SCREEN */
+.file-block {
+  position: fixed; inset: 0;
+  background: radial-gradient(ellipse at center, #0a0e14 0%, #04060a 100%);
+  z-index: 99999;
+  display: flex; align-items: center; justify-content: center;
+  padding: 40px 20px;
+}
+.fb-card {
+  max-width: 680px; width: 100%;
+  background: var(--bg-1);
+  border: 1px solid var(--line-strong);
+  padding: 36px 40px;
+  box-shadow: 0 0 60px rgba(0,255,156,0.15), 0 20px 60px rgba(0,0,0,0.6);
+  position: relative;
+}
+.fb-card::before {
+  content: ''; position: absolute; inset: -1px;
+  border: 1px solid var(--green);
+  opacity: 0.4;
+  pointer-events: none;
+  animation: pulse-border 3s ease-in-out infinite;
+}
+@keyframes pulse-border { 0%, 100% { opacity: 0.2; } 50% { opacity: 0.6; } }
+.fb-header {
+  display: flex; align-items: center; gap: 14px;
+  margin-bottom: 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.fb-brand {
+  font-family: var(--display);
+  font-size: 22px; letter-spacing: 0.2em;
+  color: var(--green);
+  text-shadow: 0 0 14px rgba(0,255,156,0.55);
+}
+.fb-badge {
+  background: var(--red); color: #fff;
+  padding: 3px 10px;
+  font-size: 10px; letter-spacing: 0.2em;
+  font-weight: 700;
+  margin-left: auto;
+  box-shadow: 0 0 12px rgba(255,51,68,0.4);
+}
+.fb-title {
+  font-size: 16px; color: var(--amber);
+  letter-spacing: 0.08em;
+  margin-bottom: 12px;
+  text-transform: uppercase;
+  font-weight: 700;
+}
+.fb-text {
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.7;
+  margin-bottom: 24px;
+}
+.fb-text code {
+  background: var(--bg-2);
+  color: var(--green);
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  font-size: 11px;
+}
+.fb-steps {
+  counter-reset: step;
+  margin-bottom: 24px;
+}
+.fb-step {
+  display: flex; gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.fb-step:last-child { border-bottom: none; }
+.fb-step-num {
+  counter-increment: step;
+  color: var(--green);
+  font-weight: 700;
+  font-size: 18px;
+  min-width: 28px;
+  font-variant-numeric: tabular-nums;
+}
+.fb-step-num::before { content: counter(step, decimal-leading-zero); }
+.fb-step-body { flex: 1; font-size: 12px; color: var(--text); line-height: 1.6; }
+.fb-step-body strong { color: var(--green); font-weight: 500; }
+.fb-cmd {
+  display: block;
+  background: #000;
+  border: 1px solid var(--green);
+  color: var(--green);
+  padding: 10px 14px;
+  margin-top: 8px;
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: 0.05em;
+  user-select: all;
+  box-shadow: 0 0 12px rgba(0,255,156,0.2), inset 0 0 20px rgba(0,255,156,0.05);
+}
+.fb-cmd::before { content: '> '; color: var(--text-dim); }
+.fb-footer {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  color: var(--text-dim);
+  font-size: 10px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  text-align: center;
+}
+</style>
+</head>
+<body>
+<!-- FILE:// BLOCKING SCREEN — shown when browser can't fetch -->
+<div class="file-block" id="file-block" style="display:none">
+  <div class="fb-card">
+    <div class="fb-header">
+      <div class="fb-brand">SKYWATCH</div>
+      <div class="fb-badge">OFFLINE</div>
+    </div>
+    <div class="fb-title">⚠ Browser is blocking network access</div>
+    <div class="fb-text">
+      You opened this file directly from disk (<code>file://</code>), and your browser
+      blocks network requests from local files for security reasons. The tracker needs
+      to reach public ADS-B APIs, so it won't work this way.
+      <br><br>
+      Fix it by running a tiny local web server — takes about 30 seconds:
+    </div>
+
+    <div class="fb-steps">
+      <div class="fb-step">
+        <div class="fb-step-num"></div>
+        <div class="fb-step-body">
+          Open <strong>File Explorer</strong> and navigate to the folder containing
+          <code>skywatch.html</code> (probably your Downloads folder).
+        </div>
+      </div>
+      <div class="fb-step">
+        <div class="fb-step-num"></div>
+        <div class="fb-step-body">
+          Click into the <strong>address bar</strong> at the top of File Explorer,
+          type <code>cmd</code>, and press <strong>Enter</strong>.
+          A black terminal window opens, pointed at that folder.
+        </div>
+      </div>
+      <div class="fb-step">
+        <div class="fb-step-num"></div>
+        <div class="fb-step-body">
+          In the terminal, paste this command and press <strong>Enter</strong>:
+          <code class="fb-cmd">python -m http.server 8000</code>
+          <span style="color:var(--text-dim); font-size:10px; display:block; margin-top:6px;">
+            If it says "python is not recognized", try <code>py -m http.server 8000</code> instead.
+          </span>
+        </div>
+      </div>
+      <div class="fb-step">
+        <div class="fb-step-num"></div>
+        <div class="fb-step-body">
+          Open this URL in your browser:
+          <code class="fb-cmd">http://localhost:8000/skywatch.html</code>
+          <span style="color:var(--text-dim); font-size:10px; display:block; margin-top:6px;">
+            Leave the terminal window open — closing it stops the server. Press
+            <strong>Ctrl+C</strong> in the terminal to stop when done.
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <div class="fb-text" style="font-size:11px; color:var(--text-dim); margin-bottom:0;">
+      <strong style="color:var(--amber)">On Mac / Linux?</strong>
+      Open Terminal, <code>cd</code> to the folder, then run the same
+      <code>python3 -m http.server 8000</code> command.
+    </div>
+
+    <div class="fb-footer">
+      SKYWATCH v2.0 · UNCLASSIFIED // OPEN-SOURCE
+    </div>
+  </div>
+</div>
+
+<div id="app">
+  <header class="panel">
+    <div>
+      <span class="brand">SKYWATCH</span>
+      <span class="brand-tag">// MIL-AIR TRACKING SYSTEM</span>
+    </div>
+    <div class="meta">
+      <div class="meta-item"><span class="meta-label">UTC</span><span class="meta-value" id="utc-time">--:--:--</span></div>
+      <div class="meta-item"><span class="meta-label">CONTACTS</span><span class="meta-value amber" id="contact-count">000</span></div>
+      <div class="meta-item"><span class="meta-label">NEXT POLL</span><span class="meta-value" id="next-poll">--s</span></div>
+      <button class="mini-btn" id="refresh-btn">REFRESH</button>
+    </div>
+  </header>
+
+  <div id="map-container" class="panel">
+    <div id="globe"></div>
+
+    <div class="globe-overlay analysis-panel" id="analysis">
+      <div class="ap-header" id="ap-toggle-btn">
+        <div class="ap-icon"></div>
+        <div class="ap-title">Strategic Analysis</div>
+        <div class="ap-toggle">▾</div>
+      </div>
+      <!-- NEW v3.0: Tab bar for Analysis / Events / Patterns -->
+      <div class="ap-tabs">
+        <div class="ap-tab active" data-tab="analysis">Snapshot<span class="tab-count" id="tab-count-analysis">0</span></div>
+        <div class="ap-tab" data-tab="operations">Ops<span class="tab-count" id="tab-count-operations">0</span></div>
+        <div class="ap-tab" data-tab="events">Events<span class="tab-count" id="tab-count-events">0</span></div>
+        <div class="ap-tab" data-tab="patterns">Patterns<span class="tab-count" id="tab-count-patterns">0</span></div>
+      </div>
+      <div class="ap-body">
+        <div class="ap-pane active" id="pane-analysis" data-pane="analysis">
+          <div class="ap-empty">AWAITING DATA…</div>
+        </div>
+        <div class="ap-pane" id="pane-operations" data-pane="operations">
+          <div class="ap-empty">SCANNING FOR OPERATIONS…<br><br><span style="font-size:9px">Operations emerge once aircraft clusters persist.</span></div>
+        </div>
+        <div class="ap-pane" id="pane-events" data-pane="events">
+          <div class="ap-empty">ACCUMULATING HISTORY…<br><br><span style="font-size:9px">Events are detected after 2+ minutes of observation.</span></div>
+        </div>
+        <div class="ap-pane" id="pane-patterns" data-pane="patterns">
+          <div class="ap-empty">BUILDING BASELINE…<br><br><span style="font-size:9px">Anomaly detection requires ~3 minutes of baseline data.</span></div>
+        </div>
+      </div>
+      <div class="ap-footer"><span>RULE-BASED INFERENCE</span><span id="analysis-time">—</span></div>
+    </div>
+
+    <div class="globe-overlay legend">
+      <div class="legend-item"><div class="legend-dot" style="background:#00ff9c;box-shadow:0 0 6px #00ff9c"></div>HIGH</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#ffae00;box-shadow:0 0 6px #ffae00"></div>MED</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#ff3344;box-shadow:0 0 6px #ff3344"></div>LOW</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#6b7889"></div>GROUND</div>
+    </div>
+
+    <div class="globe-controls">
+      <div class="gc-btn" id="rotate-btn" title="Auto-rotate">⟳</div>
+      <div class="gc-btn" id="reset-btn" title="Reset view">⌂</div>
+    </div>
+
+    <!-- NEW v3.0: Timeline scrubber — UPGRADED v5.0 for 24h + ultra-fast -->
+    <div class="timeline-bar" id="timeline-bar">
+      <div class="tl-status">
+        <div class="tl-status-dot"></div>
+        <span class="tl-status-label" id="tl-status-label">LIVE</span>
+      </div>
+      <div class="tl-controls">
+        <div class="tl-jump" id="tl-jump-start" title="Jump to start of history (24h ago)">⏮</div>
+        <div class="tl-btn" id="tl-play" title="Play / Pause">▶</div>
+        <select class="tl-speed" id="tl-speed" title="Playback speed">
+          <option value="1">1×</option>
+          <option value="5">5×</option>
+          <option value="10">10×</option>
+          <option value="30">30×</option>
+          <option value="100">100×</option>
+          <option value="300">300×</option>
+          <option value="1000">1000×</option>
+        </select>
+        <div class="tl-jump" id="tl-jump-now" title="Jump to live">⏭</div>
+        <div class="tl-btn wide" id="tl-live" title="Return to live">LIVE</div>
+      </div>
+      <div class="tl-time" id="tl-time">—</div>
+      <div class="tl-slider-wrap">
+        <input type="range" class="tl-slider" id="tl-slider" min="0" max="1000" value="1000" step="1">
+        <div class="tl-marks" id="tl-marks"></div>
+      </div>
+    </div>
+
+    <!-- NEW v5.0: FAST MODE indicator (shown when speed > 100x) -->
+    <div class="tl-speed-indicator" id="tl-speed-indicator">⚡ FAST MODE · <span id="tl-speed-indicator-val">100×</span></div>
+    <div class="tl-kb-hint"><kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> speed · <kbd>Space</kbd> play</div>
+
+    <div class="loading-overlay" id="loading">
+      <div class="radar"><div class="radar-cross"></div><div class="radar-sweep"></div></div>
+      <div class="loading-text">SCANNING AIRSPACE</div>
+    </div>
+  </div>
+
+  <aside id="sidepanel" class="panel">
+    <div class="sp-header"><span class="sp-title">CONTACTS</span><span class="sp-count" id="sp-count">0</span></div>
+    <div class="sp-controls"><input class="sp-input" id="filter-input" placeholder="FILTER CALLSIGN / TYPE / COUNTRY..." /></div>
+    <div class="sp-list" id="aircraft-list"><div class="empty">AWAITING CONTACTS...</div></div>
+  </aside>
+
+  <footer class="panel">
+    <div class="status-item"><div class="status-led" id="api-led"></div><span>FEED:</span><span class="val" id="api-status">CONNECTING</span></div>
+    <div class="status-item"><span>MODE:</span><span class="val">LIVE INTERPOLATED</span></div>
+    <div class="status-item"><span>SOURCE:</span><span class="val">ADSB.LOL · ADSB.FI · AIRPLANES.LIVE</span></div>
+    <div class="status-spacer"></div>
+    <div class="status-item"><span>v2.0 • UNCLASSIFIED // OPEN-SOURCE</span></div>
+  </footer>
+</div>
+
+<div class="info-popover" id="hover-popover"></div>
+<div class="toast-stack" id="toast-stack"></div>
+
+<script src="https://unpkg.com/three@0.149.0/build/three.min.js"></script>
+<script src="https://unpkg.com/globe.gl@2.27.1/dist/globe.gl.min.js"></script>
+<script>
+'use strict';
+
+const DATA_SOURCES = [
+  { name: 'adsb.lol',       url: 'https://api.adsb.lol/v2/mil' },
+  { name: 'adsb.fi',        url: 'https://opendata.adsb.fi/api/v2/mil' },
+  { name: 'airplanes.live', url: 'https://api.airplanes.live/v2/mil' },
+];
+const CORS_PROXIES = [
+  { name: 'allorigins', wrap: u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u) },
+  { name: 'corsproxy',  wrap: u => 'https://corsproxy.io/?url=' + encodeURIComponent(u) },
+  { name: 'codetabs',   wrap: u => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u) },
+];
+
+const COUNTRY_HEX_RANGES = [
+  [0xA00000, 0xAFFFFF, 'United States', '🇺🇸'],
+  [0x400000, 0x43FFFF, 'United Kingdom', '🇬🇧'],
+  [0x3C0000, 0x3FFFFF, 'Germany', '🇩🇪'],
+  [0x380000, 0x3BFFFF, 'France', '🇫🇷'],
+  [0x300000, 0x33FFFF, 'Italy', '🇮🇹'],
+  [0x340000, 0x37FFFF, 'Spain', '🇪🇸'],
+  [0x440000, 0x447FFF, 'Austria', '🇦🇹'],
+  [0x448000, 0x44BFFF, 'Belgium', '🇧🇪'],
+  [0x44C000, 0x44FFFF, 'Bulgaria', '🇧🇬'],
+  [0x450000, 0x453FFF, 'Denmark', '🇩🇰'],
+  [0x458000, 0x45BFFF, 'Finland', '🇫🇮'],
+  [0x460000, 0x463FFF, 'Greece', '🇬🇷'],
+  [0x468000, 0x46BFFF, 'Hungary', '🇭🇺'],
+  [0x470000, 0x473FFF, 'Czech Republic', '🇨🇿'],
+  [0x478000, 0x47BFFF, 'Norway', '🇳🇴'],
+  [0x480000, 0x487FFF, 'Netherlands', '🇳🇱'],
+  [0x488000, 0x48BFFF, 'Poland', '🇵🇱'],
+  [0x490000, 0x493FFF, 'Portugal', '🇵🇹'],
+  [0x498000, 0x49BFFF, 'Romania', '🇷🇴'],
+  [0x4A0000, 0x4A3FFF, 'Sweden', '🇸🇪'],
+  [0x4A8000, 0x4ABFFF, 'Switzerland', '🇨🇭'],
+  [0x4B0000, 0x4B3FFF, 'Turkey', '🇹🇷'],
+  [0x4B8000, 0x4BBFFF, 'Ukraine', '🇺🇦'],
+  [0x4CA000, 0x4CAFFF, 'Ireland', '🇮🇪'],
+  [0xC00000, 0xC3FFFF, 'Canada', '🇨🇦'],
+  [0x7C0000, 0x7FFFFF, 'Australia', '🇦🇺'],
+  [0x710000, 0x71FFFF, 'South Korea', '🇰🇷'],
+  [0x738000, 0x73BFFF, 'Israel', '🇮🇱'],
+  [0x840000, 0x87FFFF, 'Japan', '🇯🇵'],
+  [0x100000, 0x1FFFFF, 'Russia', '🇷🇺'],
+  [0xE00000, 0xE3FFFF, 'Argentina', '🇦🇷'],
+  [0xE40000, 0xE7FFFF, 'Brazil', '🇧🇷'],
+  [0x0A0000, 0x0A7FFF, 'Egypt', '🇪🇬'],
+  [0x880000, 0x88FFFF, 'India', '🇮🇳'],
+  [0x750000, 0x75FFFF, 'Pakistan', '🇵🇰'],
+  [0x760000, 0x767FFF, 'Saudi Arabia', '🇸🇦'],
+  [0x896000, 0x896FFF, 'UAE', '🇦🇪'],
+  [0x780000, 0x7BFFFF, 'China', '🇨🇳'],
+  [0x899000, 0x8997FF, 'Taiwan', '🇹🇼'],
+];
+function lookupCountry(icaoHex) {
+  if (!icaoHex) return { name: 'Unknown', flag: '🏳️' };
+  const n = parseInt(icaoHex, 16);
+  if (isNaN(n)) return { name: 'Unknown', flag: '🏳️' };
+  for (const r of COUNTRY_HEX_RANGES) {
+    if (n >= r[0] && n <= r[1]) return { name: r[2], flag: r[3] };
+  }
+  return { name: 'Unknown', flag: '🏳️' };
+}
+
+const TYPE_CATEGORIES = {
+  TANKER:    new Set(['KC10','K35R','KC10','KC135','KC35R','K35E','KC46','K46','A332','A330','A310','K35','IL78']),
+  FIGHTER:   new Set(['F15','F15C','F15E','F16','F16C','F18','F18E','F18F','F22','F22A','F35','F35A','F35B','F35C','EUFI','TYPH','RFAL','MIR2','GR4','MG29','SU27','SU30','SU34','SU35','J10','J11','J16','J20','EA18']),
+  BOMBER:    new Set(['B1','B1B','B2','B52','TU95','TU22','TU16','TU60','H6','BLAC','BLAB']),
+  ISR:       new Set(['RC135','R135','RC35','EP3','U2','EC135','RJ85','GLF5','GL5T','CL35','BE20','WB57','MQ4','MQ9','RQ4','GHWK','MERL','RJ70','SR20','BE9']),
+  AWACS:     new Set(['E3','E3CF','E3F','E3TF','E7','E737','KE3','A50','KJ20','KJ200','KJ500']),
+  MARITIME:  new Set(['P8','P3','P3C','CN35','C295','MP72','ATL2']),
+  TRANSPORT: new Set(['C17','C5','C5M','C130','C130J','C30J','C30','C146','C12','A400','A4M','IL76','IL62','IL96','AN26','AN12','AN72','AN24','AN124','A124','KC130','ATLA','C295','C27J','C27']),
+  VIP:       new Set(['VC25','C32','C40','C40A','C40B','B742','B748','B752','B737','BBJ','GLF6','GLF5','C37','CL60']),
+  HELICOPTER:new Set(['H60','UH60','UH72','CH47','CH53','AH64','V22','MV22','CV22','S70','AS32','MI8','MI17','MI24','LYNX','PUMA','MERL']),
+};
+const TYPE_DESCRIPTIONS = {
+  'C17': 'C-17 Globemaster III', 'C5M': 'C-5M Super Galaxy', 'C5': 'C-5 Galaxy',
+  'C130': 'C-130 Hercules', 'C130J': 'C-130J Super Hercules', 'C30J': 'C-130J',
+  'KC10': 'KC-10 Extender', 'K35R': 'KC-135R Stratotanker', 'KC135': 'KC-135 Stratotanker',
+  'KC46': 'KC-46 Pegasus', 'K46': 'KC-46 Pegasus',
+  'B52': 'B-52 Stratofortress', 'B1': 'B-1B Lancer', 'B1B': 'B-1B Lancer', 'B2': 'B-2 Spirit',
+  'F15': 'F-15 Eagle', 'F16': 'F-16 Fighting Falcon', 'F22': 'F-22 Raptor',
+  'F35': 'F-35 Lightning II', 'F18': 'F/A-18 Hornet', 'EA18': 'EA-18G Growler',
+  'E3': 'E-3 Sentry (AWACS)', 'E7': 'E-7 Wedgetail', 'E737': 'E-7 Wedgetail',
+  'RC135': 'RC-135 Rivet Joint', 'R135': 'RC-135', 'U2': 'U-2 Dragon Lady',
+  'P8': 'P-8 Poseidon', 'P3': 'P-3 Orion',
+  'V22': 'V-22 Osprey', 'MV22': 'MV-22 Osprey', 'CV22': 'CV-22 Osprey',
+  'VC25': 'VC-25 (Air Force One)', 'C32': 'C-32', 'C40': 'C-40 Clipper',
+  'MQ4': 'MQ-4C Triton', 'MQ9': 'MQ-9 Reaper', 'RQ4': 'RQ-4 Global Hawk',
+  'A400': 'A400M Atlas', 'A4M': 'A400M Atlas', 'EUFI': 'Eurofighter Typhoon',
+  'TYPH': 'Typhoon', 'RFAL': 'Rafale', 'GR4': 'Tornado GR4',
+  'A332': 'A330 MRTT Tanker', 'A330': 'A330 MRTT',
+  'IL76': 'Il-76 Candid', 'IL78': 'Il-78 Midas', 'AN124': 'An-124 Ruslan',
+  'TU95': 'Tu-95 Bear', 'TU22': 'Tu-22M Backfire', 'TU160': 'Tu-160 Blackjack',
+  'SU27': 'Su-27 Flanker', 'SU30': 'Su-30', 'SU34': 'Su-34 Fullback', 'SU35': 'Su-35',
+  'A50': 'A-50 Mainstay (AWACS)', 'MG29': 'MiG-29 Fulcrum',
+  'H60': 'UH-60 Black Hawk', 'UH60': 'UH-60 Black Hawk', 'CH47': 'CH-47 Chinook',
+  'AH64': 'AH-64 Apache', 'CH53': 'CH-53 Sea Stallion',
+};
+function categorizeType(t) {
+  const u = (t || '').toUpperCase();
+  for (const [cat, set] of Object.entries(TYPE_CATEGORIES)) {
+    if (set.has(u)) return cat;
+  }
+  return 'OTHER';
+}
+
+const REGIONS = [
+  { name: 'CONUS',                lat: [25, 50],   lon: [-125, -65] },
+  { name: 'Alaska',               lat: [55, 72],   lon: [-170, -130] },
+  { name: 'Hawaii / Pacific',     lat: [15, 30],   lon: [-180, -140] },
+  { name: 'Caribbean',            lat: [10, 25],   lon: [-90, -60] },
+  { name: 'North Atlantic',       lat: [40, 65],   lon: [-50, -10] },
+  { name: 'UK / North Sea',       lat: [49, 60],   lon: [-10, 10] },
+  { name: 'Western Europe',       lat: [42, 60],   lon: [-10, 18] },
+  { name: 'Eastern Europe',       lat: [42, 60],   lon: [18, 35] },
+  { name: 'Baltic',               lat: [54, 60],   lon: [10, 30] },
+  { name: 'Black Sea',            lat: [40, 48],   lon: [27, 42] },
+  { name: 'Mediterranean',        lat: [30, 46],   lon: [-6, 36] },
+  { name: 'Middle East',          lat: [12, 38],   lon: [32, 60] },
+  { name: 'Persian Gulf',         lat: [22, 32],   lon: [48, 58] },
+  { name: 'Red Sea',              lat: [12, 30],   lon: [32, 44] },
+  { name: 'Russian Western',      lat: [50, 72],   lon: [25, 90] },
+  { name: 'Central Asia',         lat: [35, 55],   lon: [50, 90] },
+  { name: 'Indian Subcontinent',  lat: [8, 35],    lon: [65, 95] },
+  { name: 'South China Sea',      lat: [0, 25],    lon: [105, 122] },
+  { name: 'East China Sea',       lat: [25, 35],   lon: [120, 130] },
+  { name: 'Korean Peninsula',     lat: [33, 43],   lon: [124, 132] },
+  { name: 'Japan / Sea of Japan', lat: [30, 46],   lon: [128, 146] },
+  { name: 'Western Pacific',      lat: [-10, 30],  lon: [120, 170] },
+  { name: 'Australia / SE Asia',  lat: [-45, 0],   lon: [95, 160] },
+  { name: 'Arctic',               lat: [70, 90],   lon: [-180, 180] },
+  { name: 'Africa',               lat: [-35, 35],  lon: [-18, 52] },
+  { name: 'South America',        lat: [-55, 12],  lon: [-82, -34] },
+];
+function classifyRegion(lat, lon) {
+  for (const r of REGIONS) {
+    if (lat >= r.lat[0] && lat <= r.lat[1] && lon >= r.lon[0] && lon <= r.lon[1]) {
+      return r.name;
+    }
+  }
+  return 'Open Ocean';
+}
+
+// ============================================================
+// GLOBE
+// ============================================================
+let globeInst = null;
+let autoRotate = false;
+
+function planeSvg(heading) {
+  return `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" style="transform: rotate(${heading}deg)">
+    <path d="M21 16v-2l-8-5V3.5C13 2.67 12.33 2 11.5 2S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>
+  </svg>`;
+}
+function colorForAircraft(ac) {
+  if (ac.on_ground) return '#6b7889';
+  const altFt = ac.altitude || 0;
+  if (altFt > 30000) return '#00ff9c';
+  if (altFt > 10000) return '#ffae00';
+  return '#ff3344';
+}
+
+function initGlobe() {
+  globeInst = Globe()(document.getElementById('globe'))
+    .globeImageUrl('https://unpkg.com/three-globe/example/img/earth-night.jpg')
+    .bumpImageUrl('https://unpkg.com/three-globe/example/img/earth-topology.png')
+    .backgroundImageUrl('https://unpkg.com/three-globe/example/img/night-sky.png')
+    .atmosphereColor('#00ff9c')
+    .atmosphereAltitude(0.18)
+    .showAtmosphere(true)
+    // NEW v5.0: Country borders (polygons - thin, subtle)
+    .polygonsData([])
+    .polygonCapColor(() => 'rgba(0, 0, 0, 0)')
+    .polygonSideColor(() => 'rgba(0, 0, 0, 0)')
+    .polygonStrokeColor(() => 'rgba(0, 255, 156, 0.22)')
+    .polygonAltitude(0.002)
+    // NEW v5.0: Country labels
+    .labelsData([])
+    .labelLat(d => d.lat)
+    .labelLng(d => d.lng)
+    .labelText(d => d.name)
+    .labelSize(d => d.size || 0.5)
+    .labelColor(() => 'rgba(200, 211, 223, 0.45)')
+    .labelResolution(2)
+    .labelAltitude(0.006)
+    .labelIncludeDot(false)
+    // NEW v5.0: Operation centroid rings
+    .ringsData([])
+    .ringLat(d => d.lat)
+    .ringLng(d => d.lng)
+    .ringColor(d => d.color || (() => 'rgba(0,255,156,0.5)'))
+    .ringMaxRadius(d => d.maxR || 3)
+    .ringPropagationSpeed(d => d.speed || 1.5)
+    .ringRepeatPeriod(d => d.period || 1800)
+    .ringAltitude(0.004)
+    // NEW v5.0: Operation member network lines
+    .arcsData([])
+    .arcStartLat(d => d.startLat)
+    .arcStartLng(d => d.startLng)
+    .arcEndLat(d => d.endLat)
+    .arcEndLng(d => d.endLng)
+    .arcColor(d => d.color || ['rgba(0,255,156,0.4)', 'rgba(0,255,156,0.1)'])
+    .arcStroke(0.35)
+    .arcAltitude(d => d.alt || 0.08)
+    .arcAltitudeAutoScale(0.3)
+    .arcDashLength(0.5)
+    .arcDashGap(0.2)
+    .arcDashAnimateTime(3000)
+    // NEW v3.0: flight path trails
+    .pathsData([])
+    .pathPointLat(p => p[0])
+    .pathPointLng(p => p[1])
+    .pathPointAlt(p => Math.max(0.005, Math.min(0.08, (p[2] || 0) / 600000)))
+    .pathColor(p => p.__color || ['rgba(0,255,156,0.8)', 'rgba(0,255,156,0)'])
+    .pathStroke(1.2)
+    .pathDashLength(0.3)
+    .pathDashGap(0.01)
+    .pathDashAnimateTime(0)
+    .pathTransitionDuration(0)
+    .htmlElementsData([])
+    .htmlLat(d => d.displayLat != null ? d.displayLat : d.lat)
+    .htmlLng(d => d.displayLng != null ? d.displayLng : d.lon)
+    .htmlAltitude(d => Math.max(0.005, Math.min(0.08, (d.altitude || 0) / 600000)))
+    .htmlElement(d => {
+      const div = document.createElement('div');
+      div.className = 'plane3d' + (d.icao === selectedIcao ? ' selected' : '');
+      div.style.color = colorForAircraft(d);
+      div.dataset.icao = d.icao;
+      div.innerHTML = planeSvg(d.heading || 0);
+      div.addEventListener('click', e => {
+        e.stopPropagation();
+        selectAircraft(d.icao);
+      });
+      div.addEventListener('mouseenter', e => showHover(d, e));
+      div.addEventListener('mouseleave', hideHover);
+      return div;
+    });
+
+  globeInst.pointOfView({ lat: 30, lng: 0, altitude: 2.4 }, 0);
+
+  const controls = globeInst.controls();
+  controls.autoRotate = false;
+  controls.autoRotateSpeed = 0.4;
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.1;
+  controls.rotateSpeed = 0.5;
+  controls.zoomSpeed = 0.7;
+
+  globeInst.onGlobeClick(() => {
+    selectedIcao = null;
+    selectedOperationId = null;
+    refreshGlobe();
+    renderList();
+  });
+
+  window.addEventListener('resize', () => {
+    const c = document.getElementById('map-container');
+    globeInst.width(c.clientWidth);
+    globeInst.height(c.clientHeight);
+  });
+
+  // NEW v5.0: Load country borders + labels asynchronously
+  loadCountryLayer();
+}
+
+// NEW v5.0: Country borders + labels
+const COUNTRY_GEOJSON_URL = 'https://raw.githubusercontent.com/vasturiano/globe.gl/master/example/datasets/ne_110m_admin_0_countries.geojson';
+async function loadCountryLayer() {
+  try {
+    const res = await fetch(COUNTRY_GEOJSON_URL);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const geo = await res.json();
+    const features = geo.features || [];
+    globeInst.polygonsData(features);
+    // Derive label positions from centroid of each polygon (bbox approximation)
+    const labels = [];
+    for (const f of features) {
+      const name = f.properties && (f.properties.NAME || f.properties.ADMIN || f.properties.name);
+      if (!name) continue;
+      const pop = f.properties.POP_EST || 0;
+      // Only label populous / notable countries by default
+      if (pop < 5_000_000 && !['Iceland','Ireland','Norway','Finland','Cuba'].includes(name)) continue;
+      const bbox = featureBbox(f);
+      if (!bbox) continue;
+      const lat = (bbox.minLat + bbox.maxLat) / 2;
+      const lng = (bbox.minLon + bbox.maxLon) / 2;
+      const size = Math.max(0.35, Math.min(0.85, Math.log10(Math.max(1, pop)) / 13));
+      labels.push({ name: name.toUpperCase(), lat, lng, size });
+    }
+    globeInst.labelsData(labels);
+  } catch (err) {
+    console.warn('Country layer failed to load:', err.message);
+  }
+}
+function featureBbox(feature) {
+  const geom = feature.geometry;
+  if (!geom) return null;
+  let minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
+  const visit = (coords) => {
+    if (typeof coords[0] === 'number') {
+      const lon = coords[0], lat = coords[1];
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+      if (lon < minLon) minLon = lon;
+      if (lon > maxLon) maxLon = lon;
+    } else {
+      for (const c of coords) visit(c);
+    }
+  };
+  visit(geom.coordinates);
+  if (!isFinite(minLat)) return null;
+  return { minLat, maxLat, minLon, maxLon };
+}
+
+function refreshGlobe() {
+  if (!globeInst) return;
+  // In REPLAY mode we use the historical state; in LIVE, the live aircraft list.
+  const srcList = (mode === 'REPLAY' && replayRenderState) ? replayRenderState : aircraft;
+  const filtered = srcList.filter(a => matchesFilter(a));
+  globeInst.htmlElementsData(filtered.slice());
+
+  // NEW v4.0: Subtle trails for ALL airborne aircraft, bright trail for selected
+  const trailList = buildTrailList(filtered);
+  globeInst.pathsData(trailList);
+
+  // NEW v5.0: Operation rings + network lines
+  const { rings, arcs } = buildOperationOverlays(filtered);
+  globeInst.ringsData(rings);
+  globeInst.arcsData(arcs);
+}
+
+// NEW v5.0: Build centroid rings + member network lines for operations.
+// Non-selected operations render as a dim centroid pulse; selected
+// operations add bright inter-member arcs so the cluster is obvious.
+function buildOperationOverlays(filteredAircraft) {
+  const rings = [];
+  const arcs = [];
+  const ops = (mode === 'REPLAY' && replayTime) ? getOperationsAt(replayTime) : Array.from(activeOperations.values());
+  const filteredIcaos = new Set(filteredAircraft.map(a => a.icao));
+
+  for (const op of ops) {
+    if (!op.active && op.phase !== 'ENDED') op.active = true;
+    if (op.confidence < OP_TUNING.MIN_CONFIDENCE_EMIT) continue;
+    const isSelected = op.id === selectedOperationId;
+    const color = operationRingColor(op, isSelected);
+    rings.push({
+      lat: op.centroid.lat,
+      lng: op.centroid.lon,
+      maxR: isSelected ? 4 + op.aircraft.length * 0.3 : 2.2 + op.aircraft.length * 0.2,
+      speed: isSelected ? 2.2 : 1.3,
+      period: isSelected ? 1400 : 2200,
+      color: () => color,
+    });
+    if (isSelected) {
+      // Draw member network lines (each member ↔ centroid)
+      for (const m of op.aircraft) {
+        if (!filteredIcaos.has(m.icao)) continue;
+        const live = acById.get(m.icao);
+        if (!live) continue;
+        arcs.push({
+          startLat: op.centroid.lat, startLng: op.centroid.lon,
+          endLat: live.displayLat != null ? live.displayLat : live.lat,
+          endLng: live.displayLng != null ? live.displayLng : live.lon,
+          color: ['rgba(0,255,156,0.75)', 'rgba(0,255,156,0.15)'],
+          alt: 0.04,
+        });
+      }
+    }
+  }
+  return { rings, arcs };
+}
+
+function operationRingColor(op, isSelected) {
+  if (isSelected) return `rgba(0,255,156,${0.9})`;
+  if (op.riskLevel === 'CRITICAL') return 'rgba(255,51,68,0.75)';
+  if (op.riskLevel === 'HIGH') return 'rgba(255,174,0,0.65)';
+  if (op.phase === 'FRAGMENTING') return 'rgba(255,174,0,0.4)';
+  return 'rgba(0,255,156,0.45)';
+}
+
+// Build trail paths — cached per-refresh for performance.
+// Short (2 min) faded trails for everyone; longer (15 min) bright trail
+// for selected; amber trails for active event members.
+function buildTrailList(airborneList) {
+  const trailList = [];
+  const upTo = (mode === 'REPLAY' && replayTime) ? replayTime : Date.now();
+  const eventIcaos = new Set();
+  for (const e of detectedEvents) {
+    if (e.active) for (const a of e.aircraft) eventIcaos.add(a.icao);
+  }
+  for (const ac of airborneList) {
+    if (ac.on_ground) continue;
+    const isSelected = ac.icao === selectedIcao;
+    const isEvent = eventIcaos.has(ac.icao);
+    // Lookback: selected 15 min, event 6 min, others 2.5 min
+    const lookback = isSelected ? TRAIL_LOOKBACK_MS : (isEvent ? 6 * 60 * 1000 : 2.5 * 60 * 1000);
+    const pts = getTrailFor(ac.icao, upTo, lookback);
+    if (pts.length < 2) continue;
+    let color;
+    if (isSelected) {
+      color = ['rgba(0,255,156,0.95)', 'rgba(0,255,156,0)'];
+    } else if (isEvent) {
+      color = ['rgba(255,174,0,0.5)', 'rgba(255,174,0,0)'];
+    } else {
+      // Color by category for ambient trails — very subtle
+      const catColor = categoryAmbientColor(ac.category);
+      color = [catColor, catColor.replace(/0\.\d+\)/, '0)')];
+    }
+    const path = [...pts];
+    path.__color = color;
+    trailList.push(path);
+  }
+  return trailList;
+}
+
+function categoryAmbientColor(cat) {
+  switch (cat) {
+    case 'TANKER':    return 'rgba(74,176,255,0.35)';
+    case 'FIGHTER':   return 'rgba(255,82,209,0.30)';
+    case 'BOMBER':    return 'rgba(255,51,68,0.35)';
+    case 'ISR':       return 'rgba(255,174,0,0.30)';
+    case 'AWACS':     return 'rgba(255,174,0,0.40)';
+    case 'MARITIME':  return 'rgba(74,176,255,0.28)';
+    case 'TRANSPORT': return 'rgba(200,211,223,0.22)';
+    case 'VIP':       return 'rgba(255,82,209,0.40)';
+    default:          return 'rgba(107,120,137,0.25)';
+  }
+}
+
+function matchesFilter(a) {
+  if (!filterText) return true;
+  const q = filterText.toLowerCase();
+  return (
+    (a.callsign || '').toLowerCase().includes(q) ||
+    (a.country || '').toLowerCase().includes(q) ||
+    (a.icao || '').toLowerCase().includes(q) ||
+    (a.type || '').toLowerCase().includes(q) ||
+    (a.registration || '').toLowerCase().includes(q) ||
+    (a.region || '').toLowerCase().includes(q)
+  );
+}
+
+// ============================================================
+// STATE
+// ============================================================
+let aircraft = [];
+const acById = new Map();
+let selectedIcao = null;
+let isLoading = false;
+let nextPollTime = null;
+const POLL_INTERVAL_SEC = 30;
+const ANIM_FPS = 15;  // UPGRADED v5.0: higher for smooth interpolation
+let filterText = '';
+let consecutiveErrors = 0;
+let activeSourceName = '—';
+let analyses = [];
+
+// ============================================================
+// NEW v4.0: MOTION MATH HELPERS
+// Easing, shortest-angle interpolation, great-circle lerp.
+// Used throughout the replay + trail rendering for smooth motion.
+// ============================================================
+
+// Cubic ease-in-out — natural S-curve [0..1] -> [0..1]
+function easeInOutCubic(t) {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+// Interpolate heading by shortest angular path (handles 359→1 correctly)
+function lerpHeading(a, b, t) {
+  let diff = ((b - a + 540) % 360) - 180; // shortest signed delta in [-180..180]
+  return (a + diff * t + 360) % 360;
+}
+
+// Great-circle interpolation between two lat/lon points (radians-free interface)
+// For short distances this is nearly identical to linear lerp, but for long
+// arcs it produces the correct curved path.
+function slerpLatLon(lat1, lon1, lat2, lon2, t) {
+  const toRad = Math.PI / 180, toDeg = 180 / Math.PI;
+  const p1 = lat1 * toRad, l1 = lon1 * toRad;
+  const p2 = lat2 * toRad, l2 = lon2 * toRad;
+  // Angular distance
+  const sinP1 = Math.sin(p1), cosP1 = Math.cos(p1);
+  const sinP2 = Math.sin(p2), cosP2 = Math.cos(p2);
+  const cosL = Math.cos(l2 - l1);
+  const c = sinP1 * sinP2 + cosP1 * cosP2 * cosL;
+  const d = Math.acos(Math.max(-1, Math.min(1, c)));
+  if (d < 1e-6) return { lat: lat1, lng: lon1 };
+  const A = Math.sin((1 - t) * d) / Math.sin(d);
+  const B = Math.sin(t * d) / Math.sin(d);
+  const x = A * cosP1 * Math.cos(l1) + B * cosP2 * Math.cos(l2);
+  const y = A * cosP1 * Math.sin(l1) + B * cosP2 * Math.sin(l2);
+  const z = A * sinP1 + B * sinP2;
+  const lat = Math.atan2(z, Math.sqrt(x * x + y * y)) * toDeg;
+  let lon = Math.atan2(y, x) * toDeg;
+  // Normalize longitude to [-180, 180]
+  lon = ((lon + 540) % 360) - 180;
+  return { lat, lng: lon };
+}
+
+// ============================================================
+// NEW v4.0: CONTEXTUAL INSIGHT COMPUTATION
+// Pulls last 5 min of snapshots for an aircraft, derives:
+//   - velocity trend, altitude trend (linear regression slope)
+//   - behavior classification (cruise / climbing / loiter / converging)
+//   - relative metrics vs regional peers
+// ============================================================
+const INSIGHT_WINDOW_MS = 5 * 60 * 1000;
+
+function computeInsights(icao, refTime) {
+  const t = refTime || Date.now();
+  const cutoff = t - INSIGHT_WINDOW_MS;
+  const series = [];
+  let regionEntryT = null, lastRegion = null;
+  let totalInRegionMs = 0;
+  for (const snap of snapshots) {
+    if (snap.t > t) break;
+    const a = snap.acs.get(icao);
+    if (!a) continue;
+    if (snap.t < cutoff) {
+      // Use pre-window snapshots to detect region entry only
+      if (a.region !== lastRegion) { regionEntryT = snap.t; lastRegion = a.region; }
+      continue;
+    }
+    series.push({ t: snap.t, lat: a.lat, lon: a.lon, alt: a.alt || 0, vel: a.vel || 0, hdg: a.hdg || 0, region: a.region });
+    if (a.region !== lastRegion) { regionEntryT = snap.t; lastRegion = a.region; }
+  }
+  if (series.length < 2) return null;
+
+  const last = series[series.length - 1];
+  const first = series[0];
+
+  // Linear regression slope (per-minute change) on altitude and velocity
+  const slope = (key) => {
+    const n = series.length;
+    const t0 = series[0].t;
+    let sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (const p of series) {
+      const x = (p.t - t0) / 60000; // minutes
+      const y = p[key];
+      sx += x; sy += y; sxx += x * x; sxy += x * y;
+    }
+    const denom = n * sxx - sx * sx;
+    return denom === 0 ? 0 : (n * sxy - sx * sy) / denom;
+  };
+  const altSlope = slope('alt'); // ft/min
+  const velSlope = slope('vel'); // kt/min
+
+  // Heading stability
+  let hdgVariance = 0;
+  for (let i = 1; i < series.length; i++) {
+    const d = Math.abs(((series[i].hdg - series[i-1].hdg + 540) % 360) - 180);
+    hdgVariance += d;
+  }
+  hdgVariance /= Math.max(1, series.length - 1);
+
+  // Position span for loiter detection (great-circle diameter)
+  let maxD = 0;
+  for (let i = 0; i < series.length; i++) {
+    for (let j = i + 1; j < series.length; j++) {
+      const d = distanceNM(series[i].lat, series[i].lon, series[j].lat, series[j].lon);
+      if (d > maxD) maxD = d;
+    }
+  }
+
+  // Classify behavior — priority-ordered
+  let behavior = 'STABLE CRUISE';
+  let behaviorLevel = 'ok'; // ok | warning | alert
+  if (last.vel < 1) { behavior = 'STATIONARY'; behaviorLevel = 'ok'; }
+  else if (maxD < 20 && (last.t - first.t) > 4 * 60 * 1000 && hdgVariance > 15) { behavior = 'LOITERING'; behaviorLevel = 'warning'; }
+  else if (altSlope > 400) { behavior = 'CLIMBING'; behaviorLevel = 'ok'; }
+  else if (altSlope < -400) { behavior = 'DESCENDING'; behaviorLevel = 'ok'; }
+  else if (hdgVariance > 30) { behavior = 'MANEUVERING'; behaviorLevel = 'warning'; }
+
+  // Check convergence with any nearby aircraft
+  let convergingWith = null;
+  if (snapshots.length) {
+    const lastSnap = snapshots[snapshots.length - 1];
+    const self = lastSnap.acs.get(icao);
+    if (self) {
+      let minApproach = Infinity;
+      let candidate = null;
+      for (const [otherIcao, other] of lastSnap.acs) {
+        if (otherIcao === icao || other.onGround) continue;
+        const d = distanceNM(self.lat, self.lon, other.lat, other.lon);
+        if (d > 50) continue;
+        // Check earlier snapshot — were they further apart?
+        const earlier = snapshots[Math.max(0, snapshots.length - 6)];
+        const selfE = earlier.acs.get(icao);
+        const otherE = earlier.acs.get(otherIcao);
+        if (!selfE || !otherE) continue;
+        const dE = distanceNM(selfE.lat, selfE.lon, otherE.lat, otherE.lon);
+        if (dE > d + 5 && d < 30) {
+          if (d < minApproach) { minApproach = d; candidate = other; }
+        }
+      }
+      if (candidate) {
+        convergingWith = { callsign: candidate.callsign, distNM: +minApproach.toFixed(1) };
+        if (behaviorLevel !== 'alert') { behavior = 'CONVERGING'; behaviorLevel = 'warning'; }
+      }
+    }
+  }
+
+  // Time in current region
+  const timeInRegionMs = regionEntryT ? (t - regionEntryT) : 0;
+
+  // Regional relatives — average altitude and velocity of airborne aircraft in same region
+  const latestSnap = snapshots[snapshots.length - 1];
+  let regionAlts = [], regionVels = [];
+  if (latestSnap) {
+    for (const [, a] of latestSnap.acs) {
+      if (a.onGround || a.region !== last.region) continue;
+      regionAlts.push(a.alt || 0);
+      regionVels.push(a.vel || 0);
+    }
+  }
+  const avg = (arr) => arr.length ? arr.reduce((s, v) => s + v, 0) / arr.length : 0;
+  const regAvgAlt = avg(regionAlts);
+  const regAvgVel = avg(regionVels);
+  const altDelta = last.alt - regAvgAlt;
+  const velDelta = regAvgVel > 0 ? ((last.vel - regAvgVel) / regAvgVel) * 100 : 0;
+
+  return {
+    samples: series.length,
+    altSlope, velSlope, hdgVariance, maxD,
+    behavior, behaviorLevel,
+    convergingWith,
+    timeInRegionMs,
+    region: last.region,
+    regAvgAlt: Math.round(regAvgAlt),
+    regAvgVel: Math.round(regAvgVel),
+    altDelta: Math.round(altDelta),
+    velDeltaPct: Math.round(velDelta),
+    regionPeers: regionAlts.length,
+  };
+}
+
+function formatDuration(ms) {
+  if (ms < 60000) return Math.round(ms / 1000) + 's';
+  const m = Math.floor(ms / 60000);
+  if (m < 60) return m + 'm';
+  const h = Math.floor(m / 60);
+  return h + 'h ' + (m % 60) + 'm';
+}
+
+// ============================================================
+// NEW v3.0: TIME-SERIES HISTORY BUFFER
+// UPGRADED v5.0: 24-hour rolling buffer with throttled snapshot
+// rate so memory stays bounded. Snapshots are compact (Map of
+// lat/lon/alt/hdg/vel/vs/onGround).
+// ============================================================
+const HISTORY_WINDOW_MS = 24 * 60 * 60 * 1000; // 24 hours
+const MAX_HISTORY_MS = HISTORY_WINDOW_MS;      // legacy alias
+const SNAPSHOT_MIN_INTERVAL_MS = 15 * 1000;    // one snapshot every ≥15s
+const TRAIL_LOOKBACK_MS = 15 * 60 * 1000;      // trail length
+const MAX_SNAPSHOTS = 6000;                    // hard ceiling (~1/14s over 24h)
+let snapshots = []; // [{ t, acs: Map<icao, {lat,lon,alt,hdg,vel,vs,onGround}> }]
+
+// Anomaly flags are decorated on snapshots for replay correctness
+function pushSnapshot(acList, t) {
+  const snapT = t || Date.now();
+  // Throttle — skip if the last snapshot was captured very recently.
+  if (snapshots.length) {
+    const lastT = snapshots[snapshots.length - 1].t;
+    if (snapT - lastT < SNAPSHOT_MIN_INTERVAL_MS) return;
+  }
+  const snap = { t: snapT, acs: new Map(), operations: null };
+  for (const a of acList) {
+    snap.acs.set(a.icao, {
+      lat: a.lat, lon: a.lon,
+      alt: a.altitude, hdg: a.heading,
+      vel: a.velocity, vs: a.vertical_rate,
+      onGround: a.on_ground,
+      type: a.type, cat: a.category,
+      callsign: a.callsign, country: a.country, flag: a.flag,
+      region: a.region, typeDesc: a.typeDesc, registration: a.registration,
+      squawk: a.squawk,
+    });
+  }
+  snapshots.push(snap);
+  // Trim by time
+  const cutoff = snap.t - HISTORY_WINDOW_MS;
+  while (snapshots.length && snapshots[0].t < cutoff) snapshots.shift();
+  // Hard cap — should not usually hit given throttling
+  while (snapshots.length > MAX_SNAPSHOTS) snapshots.shift();
+}
+
+// Return interpolated fleet state at an arbitrary timestamp
+// UPDATED v4.0: eased interpolation, shortest-angle heading, great-circle arcs
+function getStateAt(timestamp) {
+  if (!snapshots.length) return [];
+  if (timestamp <= snapshots[0].t) return snapshotToArray(snapshots[0]);
+  if (timestamp >= snapshots[snapshots.length - 1].t) return snapshotToArray(snapshots[snapshots.length - 1]);
+
+  // Binary search for bracketing snapshots
+  let lo = 0, hi = snapshots.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (snapshots[mid].t <= timestamp) lo = mid;
+    else hi = mid;
+  }
+  const s0 = snapshots[lo], s1 = snapshots[hi];
+  const rawFrac = (timestamp - s0.t) / (s1.t - s0.t);
+  const frac = easeInOutCubic(rawFrac); // NEW v4.0: smooth easing
+
+  // Interpolate each aircraft present in s0; if present in s1, blend
+  const out = [];
+  for (const [icao, a0] of s0.acs) {
+    const a1 = s1.acs.get(icao);
+    if (!a1) {
+      // Fade out — dead-reckon using last known velocity
+      const elapsed = (timestamp - s0.t) / 1000;
+      const dist = (a0.vel || 0) * 0.5144 * elapsed;
+      const pos = movePosition(a0.lat, a0.lon, a0.hdg || 0, dist);
+      out.push(flatten(icao, a0, pos.lat, pos.lng));
+    } else {
+      // Great-circle interpolation for curved paths over long distances
+      const d = distanceNM(a0.lat, a0.lon, a1.lat, a1.lon);
+      let lat, lon;
+      if (d > 5) {
+        const g = slerpLatLon(a0.lat, a0.lon, a1.lat, a1.lon, frac);
+        lat = g.lat; lon = g.lng;
+      } else {
+        // Short arc — linear is fine and avoids numerical jitter
+        lat = a0.lat + (a1.lat - a0.lat) * frac;
+        let dLon = a1.lon - a0.lon;
+        if (dLon > 180) dLon -= 360;
+        if (dLon < -180) dLon += 360;
+        lon = ((a0.lon + dLon * frac + 540) % 360) - 180;
+      }
+      const alt = a0.alt + (a1.alt - a0.alt) * frac;
+      const vel = a0.vel + (a1.vel - a0.vel) * frac;
+      // Shortest-path heading interpolation — no 359→1 snap
+      const hdg = lerpHeading(a0.hdg || 0, a1.hdg || 0, frac);
+      const src = frac < 0.5 ? a0 : a1;
+      const row = flatten(icao, src, lat, lon, alt);
+      row.heading = hdg;
+      row.velocity = vel;
+      out.push(row);
+    }
+  }
+  return out;
+}
+function flatten(icao, src, lat, lon, altOverride) {
+  return {
+    icao, callsign: src.callsign, type: src.type, typeDesc: src.typeDesc,
+    registration: src.registration, country: src.country, flag: src.flag,
+    category: src.cat, region: src.region,
+    lat, lon, displayLat: lat, displayLng: lon,
+    altitude: altOverride != null ? altOverride : src.alt,
+    heading: src.hdg, velocity: src.vel, vertical_rate: src.vs,
+    on_ground: src.onGround, squawk: src.squawk,
+  };
+}
+function snapshotToArray(snap) {
+  const out = [];
+  for (const [icao, a] of snap.acs) {
+    out.push(flatten(icao, a, a.lat, a.lon));
+  }
+  return out;
+}
+
+// Build per-aircraft trail (last N positions from snapshots) for the given icao
+function getTrailFor(icao, untilTs, lookbackMs) {
+  const cutoff = untilTs - (lookbackMs || TRAIL_LOOKBACK_MS);
+  const pts = [];
+  for (const snap of snapshots) {
+    if (snap.t > untilTs) break;
+    if (snap.t < cutoff) continue;
+    const a = snap.acs.get(icao);
+    if (a) pts.push([a.lat, a.lon, a.alt]);
+  }
+  return pts;
+}
+
+// ============================================================
+// NEW v3.0: REPLAY ENGINE
+// Mode is either LIVE (default) or REPLAY. In REPLAY, globe renders
+// a historical timestamp instead of live data; playback can auto-
+// advance at 1x/5x/10x/30x.
+// ============================================================
+let mode = 'LIVE';               // 'LIVE' | 'REPLAY'
+let replayTime = null;           // current timestamp cursor in ms
+let isPlaying = false;
+let playbackSpeed = 1;
+let lastPlaybackFrame = null;
+
+function enterReplay(t) {
+  mode = 'REPLAY';
+  replayTime = t;
+  document.getElementById('timeline-bar').classList.add('replay-mode');
+  document.getElementById('tl-status-label').textContent = 'REPLAY';
+  updateTimelineUI();
+  renderFromHistory();
+}
+function returnToLive() {
+  mode = 'LIVE';
+  isPlaying = false;
+  replayTime = null;
+  document.getElementById('timeline-bar').classList.remove('replay-mode');
+  document.getElementById('tl-status-label').textContent = 'LIVE';
+  document.getElementById('tl-play').textContent = '▶';
+  const ind = document.getElementById('tl-speed-indicator');
+  if (ind) ind.classList.remove('show');
+  updateTimelineUI();
+  refreshGlobe();
+  renderList();
+  renderOperations();  // Reset to current live operations view
+}
+function togglePlayback() {
+  if (mode !== 'REPLAY') {
+    // If at live, grab oldest snapshot to start replaying from
+    if (!snapshots.length) return;
+    enterReplay(snapshots[0].t);
+  }
+  isPlaying = !isPlaying;
+  document.getElementById('tl-play').textContent = isPlaying ? '⏸' : '▶';
+  lastPlaybackFrame = performance.now();
+  if (typeof updateFastModeIndicator === 'function') updateFastModeIndicator();
+}
+// UPGRADED v5.0: Ultra-fast playback up to 1000x.
+// Time advances by elapsedReal * playbackSpeed, but rendering is
+// decoupled — we render at most every ~50ms regardless of speed.
+// At extreme speeds we also skip directly to the nearest snapshot
+// rather than interpolating, so the browser stays responsive.
+function stepPlayback(nowMs) {
+  if (!isPlaying || mode !== 'REPLAY') { lastPlaybackFrame = nowMs; return; }
+  const elapsedReal = nowMs - (lastPlaybackFrame || nowMs);
+  lastPlaybackFrame = nowMs;
+  replayTime += elapsedReal * playbackSpeed;
+  const latest = snapshots.length ? snapshots[snapshots.length - 1].t : Date.now();
+  if (replayTime >= latest) {
+    replayTime = latest;
+    isPlaying = false;
+    document.getElementById('tl-play').textContent = '▶';
+    if (typeof updateFastModeIndicator === 'function') updateFastModeIndicator();
+  }
+  // Render throttling scales with playback speed:
+  //   1x–30x  → ~30 fps
+  //   100x+   → ~20 fps
+  //   300x+   → ~15 fps  (still smooth visually)
+  //   1000x   → ~10 fps
+  const minFrameMs = playbackSpeed >= 1000 ? 100
+                   : playbackSpeed >= 300 ? 66
+                   : playbackSpeed >= 100 ? 50
+                   : 33;
+  updateTimelineUI();
+  if (!stepPlayback._lastRender || nowMs - stepPlayback._lastRender >= minFrameMs) {
+    stepPlayback._lastRender = nowMs;
+    renderFromHistory();
+  }
+}
+function renderFromHistory() {
+  if (mode !== 'REPLAY' || replayTime == null) return;
+  const state = getStateAt(replayTime);
+  replayRenderState = state;
+  refreshGlobe();
+  renderList();
+  renderActiveEvents(replayTime);
+  renderOperations();  // UPGRADED v5.0: operations reflect replay cursor
+}
+let replayRenderState = null; // aircraft array to render when in REPLAY
+
+// ============================================================
+// NEW v3.0: PATTERN MEMORY + BASELINE ANALYSIS
+// Rolling per-region baseline of aircraft count. Any region whose
+// current count is 2+ standard deviations above its mean over the
+// last 20 minutes flags as "anomalous density".
+// ============================================================
+const BASELINE_WINDOW_MS = 20 * 60 * 1000;
+const BASELINE_MIN_SAMPLES = 6;   // need ≥6 polls (~3 min) before flagging
+const patternHistory = {
+  // region -> [{ t, count, cats: {TANKER: n, ...} }]
+  regionCounts: {},
+  // type code -> count of observations (for rarity)
+  typeOccurrences: {},
+};
+let baselineResult = { anomalousRegions: [], rareTypes: [], loiterers: [] };
+
+function updatePatternBaseline(acs, t) {
+  // Bucket per region
+  const byRegion = {};
+  for (const a of acs) {
+    if (a.on_ground) continue;
+    if (!byRegion[a.region]) byRegion[a.region] = { count: 0, cats: {} };
+    byRegion[a.region].count++;
+    byRegion[a.region].cats[a.category] = (byRegion[a.region].cats[a.category] || 0) + 1;
+    patternHistory.typeOccurrences[a.type] = (patternHistory.typeOccurrences[a.type] || 0) + 1;
+  }
+  for (const [region, info] of Object.entries(byRegion)) {
+    if (!patternHistory.regionCounts[region]) patternHistory.regionCounts[region] = [];
+    patternHistory.regionCounts[region].push({ t, count: info.count, cats: info.cats });
+  }
+  // Trim and compute baselines
+  const cutoff = t - BASELINE_WINDOW_MS;
+  const anomalous = [];
+  for (const region of Object.keys(patternHistory.regionCounts)) {
+    const list = patternHistory.regionCounts[region] = patternHistory.regionCounts[region].filter(x => x.t >= cutoff);
+    if (list.length < BASELINE_MIN_SAMPLES) continue;
+    const counts = list.map(x => x.count);
+    const mean = counts.reduce((s, v) => s + v, 0) / counts.length;
+    const variance = counts.reduce((s, v) => s + (v - mean) ** 2, 0) / counts.length;
+    const stddev = Math.sqrt(variance);
+    const current = list[list.length - 1].count;
+    const delta = stddev > 0 ? (current - mean) / stddev : 0;
+    if (delta >= 2 && current >= mean + 3) {
+      anomalous.push({ region, current, mean: +mean.toFixed(1), stddev: +stddev.toFixed(1), sigma: +delta.toFixed(1) });
+    }
+  }
+  // Rare types: occur in <5% of snapshots and currently present
+  const totalObs = Object.values(patternHistory.typeOccurrences).reduce((s, v) => s + v, 0);
+  const currentTypes = new Set(acs.map(a => a.type).filter(Boolean));
+  const rareTypes = [];
+  for (const type of currentTypes) {
+    const obs = patternHistory.typeOccurrences[type] || 0;
+    if (totalObs > 100 && obs > 0 && obs / totalObs < 0.02) {
+      rareTypes.push({ type, rate: +(100 * obs / totalObs).toFixed(2) });
+    }
+  }
+  // Loiterers: aircraft that have been within a 30nm box for 15+ min
+  const loiterers = detectLoiter();
+  // NEW v4.0: Altitude anomalies — aircraft far from regional median
+  const altAnomalies = detectAltitudeAnomalies();
+  baselineResult = { anomalousRegions: anomalous, rareTypes, loiterers, altAnomalies };
+}
+
+function detectLoiter() {
+  const out = [];
+  const now = Date.now();
+  const LOITER_MS = 15 * 60 * 1000;
+  const LOITER_RADIUS_NM = 30;
+  // Gather per-aircraft position history over the loiter window
+  const posByAc = {};
+  const cutoff = now - LOITER_MS;
+  for (const snap of snapshots) {
+    if (snap.t < cutoff) continue;
+    for (const [icao, a] of snap.acs) {
+      if (a.onGround) continue;
+      if (!posByAc[icao]) posByAc[icao] = [];
+      posByAc[icao].push({ t: snap.t, lat: a.lat, lon: a.lon, info: a });
+    }
+  }
+  for (const [icao, hist] of Object.entries(posByAc)) {
+    if (hist.length < 6) continue; // need ~3 min worth
+    // Skip if history span < 12 min
+    if (hist[hist.length - 1].t - hist[0].t < 12 * 60 * 1000) continue;
+    // Compute bounding radius from centroid
+    const cLat = hist.reduce((s, p) => s + p.lat, 0) / hist.length;
+    const cLon = hist.reduce((s, p) => s + p.lon, 0) / hist.length;
+    let maxD = 0;
+    for (const p of hist) {
+      const d = distanceNM(cLat, cLon, p.lat, p.lon);
+      if (d > maxD) maxD = d;
+    }
+    if (maxD <= LOITER_RADIUS_NM) {
+      const last = hist[hist.length - 1].info;
+      out.push({
+        icao, callsign: last.callsign, type: last.type, typeDesc: last.typeDesc,
+        category: last.cat, region: last.region, radius: +maxD.toFixed(1),
+        durMin: Math.round((hist[hist.length - 1].t - hist[0].t) / 60000),
+      });
+    }
+  }
+  return out;
+}
+
+// ============================================================
+// NEW v3.0: EVENT RECONSTRUCTION ENGINE
+// Scans the last 20 min of history for sustained relationships
+// (proximity AND matched velocity over multiple consecutive polls)
+// and emits events with start/end timestamps and confidence.
+// ============================================================
+const EVENT_WINDOW_MS = 20 * 60 * 1000;
+const EVENT_PROXIMITY_NM = 120;
+const EVENT_MIN_DURATION_MS = 3 * 60 * 1000; // 3 min
+let detectedEvents = []; // [{ id, type, startTime, endTime, aircraft, description, confidence, priority, region, active }]
+let eventIdCounter = 0;
+
+function detectEvents() {
+  const now = Date.now();
+  const windowStart = now - EVENT_WINDOW_MS;
+  const relevantSnaps = snapshots.filter(s => s.t >= windowStart);
+  if (relevantSnaps.length < 3) return;
+
+  // Phase 1: Build "pairs" matrix — for each pair of aircraft co-present in ≥3 consecutive snapshots
+  // and within EVENT_PROXIMITY_NM, track first/last time of proximity.
+  const pairAccum = {}; // key "a|b" -> { firstT, lastT, samples, aCat, bCat, aType, bType, region, country }
+  for (const snap of relevantSnaps) {
+    const entries = Array.from(snap.acs.entries()).filter(([, a]) => !a.onGround);
+    for (let i = 0; i < entries.length; i++) {
+      for (let j = i + 1; j < entries.length; j++) {
+        const [ia, A] = entries[i], [ib, B] = entries[j];
+        const d = distanceNM(A.lat, A.lon, B.lat, B.lon);
+        if (d > EVENT_PROXIMITY_NM) continue;
+        // velocity match: within 150 kt for most cases
+        const dv = Math.abs((A.vel || 0) - (B.vel || 0));
+        if (dv > 200) continue;
+        const key = ia < ib ? ia + '|' + ib : ib + '|' + ia;
+        if (!pairAccum[key]) {
+          pairAccum[key] = { firstT: snap.t, lastT: snap.t, samples: 1,
+            icaoA: ia, icaoB: ib, A, B, minD: d };
+        } else {
+          pairAccum[key].lastT = snap.t;
+          pairAccum[key].samples++;
+          if (d < pairAccum[key].minD) pairAccum[key].minD = d;
+          pairAccum[key].A = A; pairAccum[key].B = B;
+        }
+      }
+    }
+  }
+
+  // Phase 2: Group pairs into clusters (connected components)
+  // by sharing an aircraft, so we get multi-aircraft events.
+  const groups = [];
+  const visited = new Set();
+  const pairsArr = Object.entries(pairAccum)
+    .filter(([, p]) => p.samples >= 3 && (p.lastT - p.firstT) >= EVENT_MIN_DURATION_MS);
+  const adj = {};
+  for (const [key, p] of pairsArr) {
+    adj[p.icaoA] = adj[p.icaoA] || [];
+    adj[p.icaoB] = adj[p.icaoB] || [];
+    adj[p.icaoA].push({ other: p.icaoB, pair: p });
+    adj[p.icaoB].push({ other: p.icaoA, pair: p });
+  }
+  for (const icao of Object.keys(adj)) {
+    if (visited.has(icao)) continue;
+    const group = { members: new Set(), firstT: Infinity, lastT: -Infinity, infos: {} };
+    const stack = [icao];
+    while (stack.length) {
+      const cur = stack.pop();
+      if (visited.has(cur)) continue;
+      visited.add(cur);
+      group.members.add(cur);
+      for (const e of adj[cur] || []) {
+        group.firstT = Math.min(group.firstT, e.pair.firstT);
+        group.lastT = Math.max(group.lastT, e.pair.lastT);
+        if (cur === e.pair.icaoA) { group.infos[cur] = e.pair.A; group.infos[e.other] = e.pair.B; }
+        else { group.infos[cur] = e.pair.B; group.infos[e.other] = e.pair.A; }
+        if (!visited.has(e.other)) stack.push(e.other);
+      }
+    }
+    if (group.members.size >= 2 && group.lastT - group.firstT >= EVENT_MIN_DURATION_MS) {
+      groups.push(group);
+    }
+  }
+
+  // ============================================================
+  // NEW v4.0: STRUCTURED CONFIDENCE SCORING
+  // confidence = proximity*0.3 + velocityMatch*0.25 + altitudeMatch*0.2 + duration*0.25
+  // Each component is normalized [0..1]. Only emit events with conf >= 0.6.
+  // ============================================================
+  function scoreGroup(infos, firstT, lastT, relevantSnaps) {
+    // Collect all observed values across the event window
+    const pairs = [];
+    let allAlts = [], allVels = [];
+    for (const snap of relevantSnaps) {
+      if (snap.t < firstT || snap.t > lastT) continue;
+      const present = infos.map(i => snap.acs.get(i.icao)).filter(Boolean);
+      if (present.length < 2) continue;
+      for (let i = 0; i < present.length; i++) {
+        allAlts.push(present[i].alt || 0);
+        allVels.push(present[i].vel || 0);
+        for (let j = i + 1; j < present.length; j++) {
+          pairs.push(distanceNM(present[i].lat, present[i].lon, present[j].lat, present[j].lon));
+        }
+      }
+    }
+    if (!pairs.length) return { confidence: 0, components: {} };
+
+    // 1. Proximity score — tighter clustering = higher score
+    // 0 NM → 1.0, 60 NM → 0.5, 120+ NM → 0
+    const meanPair = pairs.reduce((s, v) => s + v, 0) / pairs.length;
+    const proximityScore = Math.max(0, Math.min(1, 1 - meanPair / 120));
+
+    // 2. Velocity match — low coefficient of variation = matched velocities
+    const meanV = allVels.reduce((s, v) => s + v, 0) / allVels.length || 1;
+    const varV = allVels.reduce((s, v) => s + (v - meanV) ** 2, 0) / allVels.length;
+    const cvV = Math.sqrt(varV) / meanV; // 0 = perfectly matched
+    const velocityMatch = Math.max(0, Math.min(1, 1 - cvV / 0.4));
+
+    // 3. Altitude match — low stddev (relative to 5000 ft) = aligned
+    const meanA = allAlts.reduce((s, v) => s + v, 0) / allAlts.length;
+    const varA = allAlts.reduce((s, v) => s + (v - meanA) ** 2, 0) / allAlts.length;
+    const stddevA = Math.sqrt(varA);
+    const altitudeMatch = Math.max(0, Math.min(1, 1 - stddevA / 8000));
+
+    // 4. Duration score — plateaus at 30 min
+    const durMin = (lastT - firstT) / 60000;
+    const durationScore = Math.max(0, Math.min(1, durMin / 30));
+
+    const confidence = proximityScore * 0.3 + velocityMatch * 0.25 + altitudeMatch * 0.2 + durationScore * 0.25;
+    return {
+      confidence,
+      components: {
+        proximity: +proximityScore.toFixed(2),
+        velocity: +velocityMatch.toFixed(2),
+        altitude: +altitudeMatch.toFixed(2),
+        duration: +durationScore.toFixed(2),
+      },
+      meanPair: +meanPair.toFixed(1),
+      meanAlt: Math.round(meanA),
+      meanVel: Math.round(meanV),
+      altStddev: Math.round(stddevA),
+      durMin: Math.round(durMin),
+    };
+  }
+
+  // Phase 3: Classify each group and emit events
+  const newEvents = [];
+  for (const g of groups) {
+    const infos = Array.from(g.members).map(id => ({ icao: id, ...g.infos[id] }));
+    const cats = {};
+    for (const i of infos) cats[i.cat] = (cats[i.cat] || 0) + 1;
+    const countries = Array.from(new Set(infos.map(i => i.country)));
+    const types = Array.from(new Set(infos.map(i => i.type).filter(Boolean)));
+    const region = mostCommon(infos.map(i => i.region));
+
+    // Score the group with the structured confidence formula
+    const scored = scoreGroup(infos, g.firstT, g.lastT, relevantSnaps);
+    if (scored.confidence < 0.6) continue; // NEW v4.0: threshold
+
+    // Classification + human description (all numbers come from scored metrics)
+    let evt = null;
+    const dMin = scored.durMin;
+    const altKft = (scored.meanAlt / 1000).toFixed(1);
+    if (cats.TANKER >= 1 && cats.FIGHTER >= 2) {
+      evt = {
+        type: 'AIR-TO-AIR REFUELING',
+        priority: 1,
+        description: `${cats.TANKER} tanker(s) and ${cats.FIGHTER} fighter(s) maintained close proximity (avg ${scored.meanPair} NM) and matched velocity (~${scored.meanVel} KT avg, ±${Math.round(Math.sqrt(scored.components.velocity < 1 ? 1 : 0) * scored.meanVel)} KT) over ${dMin} minutes at ~${altKft}K ft (±${scored.altStddev} ft). Consistent with an air-to-air refueling operation.`,
+        tags: ['AAR', region, ...countries.slice(0, 2)],
+      };
+    } else if (cats.TRANSPORT >= 3) {
+      evt = {
+        type: 'STRATEGIC AIRLIFT',
+        priority: 2,
+        description: `${cats.TRANSPORT} cargo aircraft (${types.filter(t => TYPE_CATEGORIES.TRANSPORT.has(t)).slice(0,4).join(', ')}) operated together over ${region} for ${dMin} min at ~${altKft}K ft. Sustained cluster of heavy-lift platforms suggests resupply, troop movement, or humanitarian lift.`,
+        tags: ['AIRLIFT', region, ...countries.slice(0, 2)],
+      };
+    } else if (cats.FIGHTER >= 3) {
+      evt = {
+        type: 'FIGHTER FORMATION',
+        priority: 2,
+        description: `${cats.FIGHTER} fighter aircraft (${types.filter(t => TYPE_CATEGORIES.FIGHTER.has(t)).slice(0,4).join(', ')}) held formation over ${region} for ${dMin} min at ~${altKft}K ft with avg separation ${scored.meanPair} NM. Consistent with a large-force training sortie, CAP, or ferry to a forward base.`,
+        tags: ['FORMATION', region, ...countries.slice(0, 2)],
+      };
+    } else if ((cats.AWACS || 0) + (cats.ISR || 0) >= 1 && cats.FIGHTER >= 2) {
+      evt = {
+        type: 'COORDINATED C2 / ESCORT',
+        priority: 1,
+        description: `AWACS/ISR platform coordinated with ${cats.FIGHTER} fighter(s) over ${region} for ${dMin} min at ~${altKft}K ft (avg separation ${scored.meanPair} NM). Composition consistent with an escort, patrol, or integrated air-defense mission.`,
+        tags: ['ESCORT', region],
+      };
+    } else if (countries.length >= 3 && infos.length >= 4) {
+      evt = {
+        type: 'MULTINATIONAL EXERCISE',
+        priority: 2,
+        description: `${infos.length} aircraft from ${countries.length} nations (${countries.slice(0,4).join(', ')}) operated together over ${region} for ${dMin} min. Consistent with an allied exercise or joint patrol.`,
+        tags: ['MULTINATIONAL', region],
+      };
+    } else if (infos.length >= 3) {
+      evt = {
+        type: 'MULTI-AIRCRAFT CONVERGENCE',
+        priority: 3,
+        description: `${infos.length} aircraft (${Object.entries(cats).map(([k,v]) => `${v} ${k.toLowerCase()}`).join(', ')}) converged over ${region} for ${dMin} min at ~${altKft}K ft (avg separation ${scored.meanPair} NM).`,
+        tags: ['CONVERGENCE', region],
+      };
+    }
+    if (evt) {
+      evt.startTime = g.firstT;
+      evt.endTime = g.lastT;
+      evt.aircraft = infos.map(i => ({ icao: i.icao, callsign: i.callsign, type: i.type, country: i.country, category: i.cat }));
+      evt.region = region;
+      evt.active = (Date.now() - g.lastT) < 90 * 1000;
+      evt.aircraftKey = Array.from(g.members).sort().join(',');
+      evt.confidence = +scored.confidence.toFixed(2);
+      evt.components = scored.components;
+      evt.meanPair = scored.meanPair;
+      evt.meanAlt = scored.meanAlt;
+      newEvents.push(evt);
+    }
+  }
+
+  // Merge with existing events: update in-place if same member set exists
+  const surviving = [];
+  const previousIds = new Set(detectedEvents.map(e => e.id));
+  for (const old of detectedEvents) {
+    const match = newEvents.find(n => n.aircraftKey === old.aircraftKey && n.type === old.type);
+    if (match) {
+      old.endTime = match.endTime;
+      old.description = match.description;
+      old.confidence = match.confidence;
+      old.components = match.components;
+      old.meanPair = match.meanPair;
+      old.meanAlt = match.meanAlt;
+      old.active = match.active;
+      old.aircraft = match.aircraft;
+      surviving.push(old);
+      match._merged = true;
+    } else {
+      // Keep completed event for ~30 min after last activity
+      if (Date.now() - old.endTime < 30 * 60 * 1000) {
+        old.active = false;
+        surviving.push(old);
+      }
+    }
+  }
+  for (const n of newEvents) {
+    if (!n._merged) {
+      n.id = 'evt-' + (++eventIdCounter);
+      surviving.push(n);
+      // NEW v4.0: Toast notification for brand-new high-confidence events
+      if (n.confidence >= 0.75 && n.active) {
+        spawnToast({
+          level: n.priority <= 1 ? 'critical' : 'normal',
+          category: n.priority <= 1 ? 'HIGH-CONFIDENCE EVENT' : 'EVENT DETECTED',
+          title: n.type,
+          body: n.description.length > 150 ? n.description.slice(0, 147) + '…' : n.description,
+          onClick: () => { jumpToEvent(n); switchTab('events'); },
+        });
+      }
+    }
+  }
+  // Sort newest first, then by priority
+  surviving.sort((a, b) => {
+    if (a.active && !b.active) return -1;
+    if (!a.active && b.active) return 1;
+    if (a.priority !== b.priority) return a.priority - b.priority;
+    return b.endTime - a.endTime;
+  });
+  detectedEvents = surviving.slice(0, 40);
+}
+function mostCommon(arr) {
+  const c = {};
+  for (const x of arr) c[x] = (c[x] || 0) + 1;
+  return Object.entries(c).sort((a, b) => b[1] - a[1])[0][0];
+}
+function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+// ============================================================
+// NEW v4.0: TOAST NOTIFICATIONS
+// Non-intrusive corner alerts for new high-confidence events.
+// Auto-dismiss after 10s; click-to-focus support.
+// ============================================================
+const activeToasts = new Map(); // key -> element
+function spawnToast({ level, category, title, body, onClick }) {
+  const stack = document.getElementById('toast-stack');
+  if (!stack) return;
+  // Dedupe by title — don't spam the same alert
+  if (activeToasts.has(title)) return;
+  const el = document.createElement('div');
+  el.className = 'toast' + (level === 'critical' ? ' critical' : '');
+  el.innerHTML = `
+    <div class="toast-header">
+      <div class="toast-pulse"></div>
+      <span>${escapeHtml(category)}</span>
+    </div>
+    <div class="toast-title">${escapeHtml(title)}</div>
+    <div class="toast-body">${escapeHtml(body)}</div>
+    <div class="toast-hint">→ Click to jump to event</div>
+  `;
+  el.addEventListener('click', () => {
+    if (onClick) onClick();
+    dismissToast(el, title);
+  });
+  stack.appendChild(el);
+  activeToasts.set(title, el);
+  // Auto-dismiss
+  setTimeout(() => dismissToast(el, title), 10000);
+}
+function dismissToast(el, key) {
+  if (!el || !el.parentNode) return;
+  el.classList.add('dismissing');
+  setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 400);
+  activeToasts.delete(key);
+}
+
+function switchTab(name) {
+  document.querySelectorAll('.ap-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('.ap-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === name));
+}
+
+// ============================================================
+// NEW v5.0: OPERATION DETECTION ENGINE
+// Groups aircraft into persistent operational clusters, tracks
+// them across updates, assigns mission hypotheses, and maintains
+// confidence + lifecycle state.
+// ============================================================
+
+// ---- Tunable thresholds (single source of truth) -----------
+const OP_TUNING = {
+  CLUSTER_DISTANCE_NM: 80,        // max centroid distance for grouping
+  CLUSTER_ALT_BAND_FT: 8000,      // altitude similarity window
+  CLUSTER_HEADING_WINDOW_DEG: 45, // heading similarity window
+  CLUSTER_SPEED_REL_DELTA: 0.35,  // relative speed delta (35%)
+  MIN_MEMBERS: 2,                 // min aircraft for an operation
+  MATCH_OVERLAP_FRACTION: 0.4,    // frame-to-frame overlap to match existing op
+  MATCH_CENTROID_NM: 120,         // allow centroid drift between frames
+  FORMING_GRACE_MS: 90 * 1000,    // time before FORMING -> ACTIVE
+  ACTIVE_TO_STABLE_MS: 6 * 60 * 1000,
+  GRACE_BEFORE_END_MS: 3 * 60 * 1000, // survive this long missing
+  END_IF_BELOW_MIN_MS: 5 * 60 * 1000,
+  MIN_CONFIDENCE_EMIT: 0.35,      // don't surface very weak operations
+  STRONG_CONFIDENCE: 0.7,
+  ORBIT_RADIUS_NM: 30,            // for orbit scoring
+};
+
+// ---- Operation registry -----------------------------------
+const activeOperations = new Map();   // id -> operation object
+const operationArchive = [];          // ended operations (bounded)
+const MAX_ARCHIVE = 200;
+let operationIdCounter = 0;
+let lastOpUpdateT = 0;
+
+// Alert dedupe — prevent toast spam
+const operationAlertState = new Map(); // opId -> { lastAlertT, lastHypothesis, lastRiskLevel }
+
+// ---- Math / metrics helpers -------------------------------
+function haversineNM(lat1, lon1, lat2, lon2) {
+  return distanceNM(lat1, lon1, lat2, lon2);
+}
+function headingDelta(a, b) {
+  let d = Math.abs(((a - b + 540) % 360) - 180);
+  return d;
+}
+function mean(arr) { return arr.length ? arr.reduce((s, v) => s + v, 0) / arr.length : 0; }
+function stdev(arr) {
+  if (arr.length < 2) return 0;
+  const m = mean(arr);
+  return Math.sqrt(arr.reduce((s, v) => s + (v - m) ** 2, 0) / arr.length);
+}
+function centroidOf(members) {
+  // Members are {lat, lon}. Simple average is OK for operation-scale clusters.
+  return { lat: mean(members.map(m => m.lat)), lon: mean(members.map(m => m.lon)) };
+}
+function memberOverlap(setA, setB) {
+  // Jaccard overlap between two ICAO sets
+  let inter = 0;
+  for (const x of setA) if (setB.has(x)) inter++;
+  const union = setA.size + setB.size - inter;
+  return union === 0 ? 0 : inter / union;
+}
+
+// ---- Clustering: build candidate groups from snapshot ------
+// Uses proximity + altitude-band + motion similarity. BFS over
+// pairwise compatibility to form groups.
+function buildCandidateGroups(acList) {
+  const planes = acList.filter(a => !a.on_ground && a.lat != null && a.lon != null);
+  const groups = [];
+  const visited = new Set();
+  for (const p of planes) {
+    if (visited.has(p.icao)) continue;
+    const group = [p];
+    visited.add(p.icao);
+    const queue = [p];
+    while (queue.length) {
+      const cur = queue.shift();
+      for (const q of planes) {
+        if (visited.has(q.icao)) continue;
+        if (!aircraftCompatible(cur, q)) continue;
+        visited.add(q.icao);
+        group.push(q);
+        queue.push(q);
+      }
+    }
+    if (group.length >= OP_TUNING.MIN_MEMBERS) groups.push(group);
+  }
+  return groups;
+}
+function aircraftCompatible(a, b) {
+  const d = haversineNM(a.lat, a.lon, b.lat, b.lon);
+  if (d > OP_TUNING.CLUSTER_DISTANCE_NM) return false;
+  const altA = a.altitude || 0, altB = b.altitude || 0;
+  if (Math.abs(altA - altB) > OP_TUNING.CLUSTER_ALT_BAND_FT) return false;
+  // Fighters and tankers can have different speeds but still be refueling —
+  // so we only require speed similarity when neither side is a force-multiplier.
+  const isForceMultiplier = (x) => ['TANKER','AWACS','ISR','VIP'].includes(x.category);
+  if (!isForceMultiplier(a) && !isForceMultiplier(b)) {
+    const vA = a.velocity || 0, vB = b.velocity || 0;
+    const vMax = Math.max(vA, vB, 1);
+    const delta = Math.abs(vA - vB) / vMax;
+    if (delta > OP_TUNING.CLUSTER_SPEED_REL_DELTA + 0.2) return false;
+  }
+  return true;
+}
+
+// ---- Pattern metrics --------------------------------------
+// Each score returns 0..1 — easier to combine downstream.
+function computePatternMetrics(members, opHistory) {
+  const lats = members.map(m => m.lat);
+  const lons = members.map(m => m.lon);
+  const alts = members.map(m => m.altitude || 0);
+  const vels = members.map(m => m.velocity || 0);
+  const hdgs = members.map(m => m.heading || 0);
+  const c = centroidOf(members);
+
+  // Cohesion — how tightly clustered
+  const maxD = members.reduce((m, p) => Math.max(m, haversineNM(c.lat, c.lon, p.lat, p.lon)), 0);
+  const cohesionScore = Math.max(0, Math.min(1, 1 - maxD / OP_TUNING.CLUSTER_DISTANCE_NM));
+
+  // Heading alignment — circular stddev turned into similarity
+  const hdgDeltas = [];
+  for (let i = 0; i < hdgs.length; i++) {
+    for (let j = i + 1; j < hdgs.length; j++) hdgDeltas.push(headingDelta(hdgs[i], hdgs[j]));
+  }
+  const avgHdgDelta = mean(hdgDeltas);
+  const headingAlignment = Math.max(0, Math.min(1, 1 - avgHdgDelta / 90));
+
+  // Speed / altitude similarity via coefficient of variation
+  const cv = (arr) => {
+    const m = mean(arr);
+    return m > 0 ? stdev(arr) / m : 0;
+  };
+  const speedSimilarity = Math.max(0, 1 - cv(vels) / 0.5);
+  const altRange = Math.max(...alts) - Math.min(...alts);
+  const altitudeSimilarity = Math.max(0, 1 - altRange / 15000);
+
+  // Dispersion score (inverse of cohesion, for explicit UI)
+  const dispersionScore = 1 - cohesionScore;
+
+  // Support presence — tankers / AWACS / ISR boost
+  const cats = members.reduce((o, m) => { o[m.category] = (o[m.category] || 0) + 1; return o; }, {});
+  let support = 0;
+  if (cats.TANKER) support += 0.3;
+  if (cats.AWACS) support += 0.35;
+  if (cats.ISR) support += 0.2;
+  if (cats.FIGHTER) support += 0.1;
+  const supportPresenceScore = Math.min(1, support);
+
+  // Persistence from operation history
+  let persistenceScore = 0;
+  let durationMs = 0;
+  if (opHistory) {
+    durationMs = Date.now() - opHistory.createdAt;
+    persistenceScore = Math.max(0, Math.min(1, durationMs / (20 * 60 * 1000))); // plateau at 20 min
+  }
+
+  // Orbit score — measured over the operation's centroid history
+  let orbitScore = 0;
+  if (opHistory && opHistory.centroidHistory && opHistory.centroidHistory.length >= 4) {
+    const latest = opHistory.centroidHistory.slice(-8);
+    const cC = centroidOf(latest);
+    let maxD2 = 0, totalTurn = 0;
+    for (let i = 1; i < latest.length; i++) {
+      maxD2 = Math.max(maxD2, haversineNM(cC.lat, cC.lon, latest[i].lat, latest[i].lon));
+    }
+    // Combined with heading variance of members (orbit = turning plus tight radius)
+    if (maxD2 < OP_TUNING.ORBIT_RADIUS_NM) {
+      orbitScore = Math.max(0, Math.min(1, 1 - maxD2 / OP_TUNING.ORBIT_RADIUS_NM));
+      // Boost if individual member headings are varying (orbital arcs)
+      if (opHistory.memberHeadingHistory) {
+        const turns = opHistory.memberHeadingHistory.slice(-6);
+        if (turns.length >= 2) {
+          let delta = 0;
+          for (let i = 1; i < turns.length; i++) delta += headingDelta(turns[i - 1], turns[i]);
+          if (delta > 40) orbitScore = Math.min(1, orbitScore + 0.3);
+        }
+      }
+    }
+  }
+
+  // Rendezvous score — were members previously distant then converged?
+  let rendezvousScore = 0;
+  if (opHistory && opHistory.centroidHistory && opHistory.centroidHistory.length >= 3) {
+    // Use cohesion trajectory: earlier dispersion higher than now means rendezvous
+    const early = opHistory.cohesionHistory ? opHistory.cohesionHistory.slice(0, 3) : [];
+    const recent = opHistory.cohesionHistory ? opHistory.cohesionHistory.slice(-3) : [];
+    if (early.length && recent.length) {
+      const earlyMean = mean(early);
+      const recentMean = mean(recent);
+      rendezvousScore = Math.max(0, Math.min(1, (recentMean - earlyMean) * 2));
+    }
+  }
+
+  // Corridor score — directional travel along a consistent bearing
+  let corridorScore = 0;
+  if (opHistory && opHistory.centroidHistory && opHistory.centroidHistory.length >= 3) {
+    const pts = opHistory.centroidHistory.slice(-6);
+    if (pts.length >= 3) {
+      const bearings = [];
+      for (let i = 1; i < pts.length; i++) {
+        bearings.push(bearingBetween(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon));
+      }
+      const bearingDeltas = [];
+      for (let i = 1; i < bearings.length; i++) bearingDeltas.push(headingDelta(bearings[i - 1], bearings[i]));
+      const avgBearingDelta = mean(bearingDeltas);
+      corridorScore = Math.max(0, Math.min(1, 1 - avgBearingDelta / 30));
+    }
+  }
+
+  // Tanker-receiver score — specific to refueling detection
+  let tankerReceiverScore = 0;
+  if (cats.TANKER && (cats.FIGHTER || cats.ISR || cats.TRANSPORT || cats.BOMBER)) {
+    // High if close proximity and matched altitude
+    tankerReceiverScore = cohesionScore * 0.5 + altitudeSimilarity * 0.5;
+  }
+
+  return {
+    cohesionScore: +cohesionScore.toFixed(3),
+    headingAlignment: +headingAlignment.toFixed(3),
+    speedSimilarity: +speedSimilarity.toFixed(3),
+    altitudeSimilarity: +altitudeSimilarity.toFixed(3),
+    orbitScore: +orbitScore.toFixed(3),
+    rendezvousScore: +rendezvousScore.toFixed(3),
+    tankerReceiverScore: +tankerReceiverScore.toFixed(3),
+    supportPresenceScore: +supportPresenceScore.toFixed(3),
+    persistenceScore: +persistenceScore.toFixed(3),
+    dispersionScore: +dispersionScore.toFixed(3),
+    corridorScore: +corridorScore.toFixed(3),
+    durationMs,
+    categoryMix: cats,
+  };
+}
+
+function bearingBetween(lat1, lon1, lat2, lon2) {
+  const toRad = Math.PI / 180;
+  const p1 = lat1 * toRad, p2 = lat2 * toRad;
+  const dL = (lon2 - lon1) * toRad;
+  const y = Math.sin(dL) * Math.cos(p2);
+  const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dL);
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+
+// ---- Hypothesis engine ------------------------------------
+// Produces weighted candidate list, returns best label + score +
+// evidence + uncertainty strings.
+function evaluateHypotheses(members, metrics, region) {
+  const cats = metrics.categoryMix;
+  const hasTanker = !!cats.TANKER;
+  const hasAwacs = !!cats.AWACS;
+  const hasIsr = !!cats.ISR;
+  const hasMaritime = !!cats.MARITIME;
+  const hasTransport = !!cats.TRANSPORT;
+  const hasFighter = !!cats.FIGHTER;
+  const hasBomber = !!cats.BOMBER;
+  const hasHelo = !!cats.HELICOPTER;
+  const fighterCount = cats.FIGHTER || 0;
+  const transportCount = cats.TRANSPORT || 0;
+  const isMaritimeRegion = /South China|East China|Black Sea|Baltic|Sea of Japan|Mediterranean|North Atlantic|Pacific|Caribbean|Red Sea|Persian Gulf|Arctic/.test(region);
+  const m = metrics;
+
+  const candidates = [];
+
+  // Aerial Refueling
+  if (hasTanker && (hasFighter || cats.ISR || cats.BOMBER || cats.TRANSPORT)) {
+    const score = 0.25 * m.tankerReceiverScore +
+                  0.20 * m.cohesionScore +
+                  0.15 * m.altitudeSimilarity +
+                  0.15 * m.speedSimilarity +
+                  0.15 * m.persistenceScore +
+                  0.10 * m.supportPresenceScore;
+    const evidence = [];
+    if (hasTanker) evidence.push(`${cats.TANKER} tanker${cats.TANKER>1?'s':''} present`);
+    if (fighterCount) evidence.push(`${fighterCount} fighter${fighterCount>1?'s':''} co-located`);
+    if (m.altitudeSimilarity > 0.7) evidence.push(`Matched altitude band`);
+    if (m.cohesionScore > 0.7) evidence.push(`Tight spatial cohesion (<${OP_TUNING.CLUSTER_DISTANCE_NM} NM)`);
+    if (m.persistenceScore > 0.3) evidence.push(`Persistent grouping for ${Math.round(m.durationMs/60000)} min`);
+    const uncertainty = [];
+    if (m.speedSimilarity < 0.5) uncertainty.push('Speed variance higher than typical refueling track');
+    if (m.persistenceScore < 0.2) uncertainty.push('Short duration — could be transient pass');
+    candidates.push({ label: 'Aerial Refueling', score, evidence, uncertainty });
+  }
+
+  // AWACS-Coordinated Operation
+  if (hasAwacs) {
+    const score = 0.25 * m.supportPresenceScore +
+                  0.20 * m.persistenceScore +
+                  0.15 * m.orbitScore +
+                  0.15 * m.cohesionScore +
+                  0.15 * (fighterCount >= 1 ? 1 : 0.3) +
+                  0.10 * m.headingAlignment;
+    const evidence = ['AWACS platform present'];
+    if (fighterCount) evidence.push(`${fighterCount} fighter${fighterCount>1?'s':''} in regional formation`);
+    if (hasTanker) evidence.push('Tanker support present');
+    if (hasIsr) evidence.push('ISR asset integrated');
+    if (m.orbitScore > 0.5) evidence.push('Orbital C2 behavior detected');
+    const uncertainty = [];
+    if (fighterCount < 2) uncertainty.push('Few supporting combat aircraft visible');
+    candidates.push({ label: 'AWACS-Coordinated Operation', score, evidence, uncertainty });
+  }
+
+  // Combat Air Patrol / Fighter Sweep
+  if (fighterCount >= 2 && !hasTanker) {
+    const score = 0.25 * (Math.min(1, fighterCount / 4)) +
+                  0.20 * m.headingAlignment +
+                  0.15 * m.speedSimilarity +
+                  0.15 * m.persistenceScore +
+                  0.15 * m.cohesionScore +
+                  0.10 * (m.orbitScore * 0.8);
+    const evidence = [`${fighterCount} fighters in formation`];
+    if (m.headingAlignment > 0.7) evidence.push('High heading coherence');
+    if (m.orbitScore > 0.4) evidence.push('Localized area patrol pattern');
+    if (m.persistenceScore > 0.3) evidence.push(`Sustained ${Math.round(m.durationMs/60000)} min activity`);
+    const uncertainty = [];
+    if (m.persistenceScore < 0.15) uncertainty.push('Could be brief ferry flight');
+    candidates.push({ label: 'Combat Air Patrol / Fighter Sweep', score, evidence, uncertainty });
+  }
+
+  // ISR / Surveillance Orbit
+  if (hasIsr && (members.length <= 3 || m.orbitScore > 0.4)) {
+    const score = 0.30 * m.orbitScore +
+                  0.25 * m.persistenceScore +
+                  0.15 * m.cohesionScore +
+                  0.15 * (hasIsr ? 1 : 0.4) +
+                  0.15 * (1 - m.dispersionScore);
+    const evidence = ['ISR-category platform active'];
+    if (m.orbitScore > 0.5) evidence.push('Orbit pattern detected around localized centroid');
+    if (m.persistenceScore > 0.4) evidence.push(`Persistent focus area for ${Math.round(m.durationMs/60000)} min`);
+    const uncertainty = [];
+    if (m.orbitScore < 0.3) uncertainty.push('Orbit geometry not yet confirmed');
+    candidates.push({ label: 'ISR / Surveillance Orbit', score, evidence, uncertainty });
+  }
+
+  // Maritime Patrol
+  if (hasMaritime && isMaritimeRegion) {
+    const score = 0.30 * m.persistenceScore +
+                  0.20 * m.orbitScore +
+                  0.20 * (hasMaritime ? 1 : 0.3) +
+                  0.15 * m.cohesionScore +
+                  0.15 * (1 - m.dispersionScore);
+    const evidence = ['Maritime patrol aircraft present', `Operating over ${region}`];
+    if (m.orbitScore > 0.3) evidence.push('Sweep / orbit pattern detected');
+    const uncertainty = [];
+    if (m.persistenceScore < 0.2) uncertainty.push('Duration shorter than typical ASW mission');
+    candidates.push({ label: 'Maritime Patrol', score, evidence, uncertainty });
+  }
+
+  // Military Logistics / Transport Flow
+  if (transportCount >= 2) {
+    const score = 0.25 * (Math.min(1, transportCount / 4)) +
+                  0.25 * m.corridorScore +
+                  0.15 * m.persistenceScore +
+                  0.15 * m.headingAlignment +
+                  0.10 * m.speedSimilarity +
+                  0.10 * m.supportPresenceScore;
+    const evidence = [`${transportCount} transport aircraft`];
+    if (m.corridorScore > 0.4) evidence.push('Directional corridor movement');
+    if (hasTanker) evidence.push('Escorted by tanker');
+    const uncertainty = [];
+    if (m.dispersionScore > 0.6) uncertainty.push('Group too dispersed for tight formation lift');
+    candidates.push({ label: 'Military Logistics / Transport Flow', score, evidence, uncertainty });
+  }
+
+  // Strategic Bomber Support
+  if (hasBomber) {
+    const score = 0.30 * m.supportPresenceScore +
+                  0.20 * m.persistenceScore +
+                  0.20 * m.cohesionScore +
+                  0.15 * (hasTanker ? 1 : 0.3) +
+                  0.15 * (fighterCount > 0 ? 1 : 0.4);
+    const evidence = [`${cats.BOMBER} strategic bomber${cats.BOMBER>1?'s':''}`];
+    if (hasTanker) evidence.push('Tanker support present');
+    if (fighterCount) evidence.push('Fighter escort');
+    const uncertainty = [];
+    if (m.persistenceScore < 0.15) uncertainty.push('Brief association — could be passing encounter');
+    candidates.push({ label: 'Strategic Bomber Activity', score, evidence, uncertainty });
+  }
+
+  // Rotary-Wing Local Operation
+  if (hasHelo) {
+    const score = 0.30 * (hasHelo ? 1 : 0) +
+                  0.20 * m.cohesionScore +
+                  0.20 * m.persistenceScore +
+                  0.15 * (1 - m.dispersionScore) +
+                  0.15 * m.supportPresenceScore;
+    const evidence = [`${cats.HELICOPTER} rotary-wing aircraft`];
+    if (m.cohesionScore > 0.7) evidence.push('Local tight grouping');
+    candidates.push({ label: 'Rotary-Wing Local Operation', score, evidence, uncertainty: [] });
+  }
+
+  // Formation / Training
+  if (members.length >= 2 && !hasTanker && !hasAwacs && !hasBomber) {
+    const score = 0.30 * m.headingAlignment +
+                  0.25 * m.speedSimilarity +
+                  0.20 * m.cohesionScore +
+                  0.15 * m.persistenceScore +
+                  0.10 * (1 - m.dispersionScore);
+    const evidence = [`${members.length} aircraft in coherent formation`];
+    if (m.headingAlignment > 0.8) evidence.push('Strong heading coherence');
+    if (m.speedSimilarity > 0.8) evidence.push('Matched velocities');
+    const uncertainty = ['No force-multiplier aircraft (tanker/AWACS) present'];
+    if (m.persistenceScore < 0.2) uncertainty.push('Short observation window');
+    candidates.push({ label: 'Formation / Training Sortie', score, evidence, uncertainty });
+  }
+
+  // Sort and pick best, with Unknown fallback
+  candidates.sort((a, b) => b.score - a.score);
+  if (!candidates.length || candidates[0].score < 0.3) {
+    return {
+      label: 'Unknown Coordinated Activity',
+      score: Math.max(0.3, m.cohesionScore * 0.5 + m.persistenceScore * 0.3),
+      evidence: [`${members.length} aircraft grouped`, `Region: ${region}`],
+      uncertainty: ['Composition does not match known mission profile'],
+      alternatives: candidates.slice(0, 2).map(c => c.label),
+    };
+  }
+  return {
+    label: candidates[0].label,
+    score: candidates[0].score,
+    evidence: candidates[0].evidence,
+    uncertainty: candidates[0].uncertainty,
+    alternatives: candidates.slice(1, 3).map(c => c.label),
+  };
+}
+
+// ---- Risk level classification ----------------------------
+function computeRiskLevel(op) {
+  const cats = op.patternMetrics.categoryMix || {};
+  const hasStrategic = cats.BOMBER || cats.AWACS || cats.ISR;
+  const size = op.aircraft.length;
+  const conf = op.confidence;
+
+  let risk = 'LOW';
+  if (hasStrategic && conf >= 0.6) risk = 'HIGH';
+  else if ((size >= 5 || cats.TANKER) && conf >= 0.6) risk = 'MEDIUM';
+  if (hasStrategic && cats.BOMBER && conf >= 0.75) risk = 'CRITICAL';
+  if (conf < 0.4) risk = 'LOW';
+  return risk;
+}
+
+// ---- Confidence smoothing (EMA) ---------------------------
+function smoothConfidence(op, rawScore) {
+  const alpha = op.phase === 'FORMING' ? 0.35 : 0.2;
+  if (op.confidence == null) return rawScore;
+  return op.confidence * (1 - alpha) + rawScore * alpha;
+}
+
+// ---- Lifecycle + update main loop -------------------------
+function updateOperationPhase(op, now) {
+  const age = now - op.createdAt;
+  const sinceSeen = now - op.lastUpdated;
+
+  if (op.active === false) return; // already ended
+
+  if (sinceSeen > OP_TUNING.GRACE_BEFORE_END_MS) {
+    // Grace exceeded and still missing — start fragmenting
+    op.phase = 'FRAGMENTING';
+    if (sinceSeen > OP_TUNING.END_IF_BELOW_MIN_MS) {
+      op.phase = 'ENDED';
+      op.active = false;
+      op.endedAt = now;
+    }
+    return;
+  }
+
+  if (op.phase === 'FORMING' && age > OP_TUNING.FORMING_GRACE_MS && op.confidence >= 0.4) {
+    op.phase = 'ACTIVE';
+    op.timelineMarkers.push({ t: now, label: 'ACTIVATED' });
+  } else if (op.phase === 'ACTIVE' && age > OP_TUNING.ACTIVE_TO_STABLE_MS && op.confidence >= OP_TUNING.STRONG_CONFIDENCE) {
+    op.phase = 'STABLE';
+    op.timelineMarkers.push({ t: now, label: 'STABLE' });
+  } else if ((op.phase === 'ACTIVE' || op.phase === 'STABLE') && op.patternMetrics.dispersionScore > 0.75) {
+    op.phase = 'FRAGMENTING';
+    op.timelineMarkers.push({ t: now, label: 'FRAGMENTING' });
+  }
+}
+
+// Match current candidate group against existing operations
+function matchOperation(candidateGroup, cCentroid) {
+  const candidateSet = new Set(candidateGroup.map(m => m.icao));
+  let best = null, bestScore = 0;
+  for (const [, op] of activeOperations) {
+    if (op.active === false) continue;
+    const opSet = new Set(op.aircraft.map(a => a.icao));
+    const overlap = memberOverlap(candidateSet, opSet);
+    const centroidD = haversineNM(op.centroid.lat, op.centroid.lon, cCentroid.lat, cCentroid.lon);
+    // Weighted match: membership overlap matters most, then proximity
+    let score = overlap * 0.7;
+    if (centroidD < OP_TUNING.MATCH_CENTROID_NM) {
+      score += (1 - centroidD / OP_TUNING.MATCH_CENTROID_NM) * 0.3;
+    }
+    if (score > bestScore && (overlap >= OP_TUNING.MATCH_OVERLAP_FRACTION || centroidD < 40)) {
+      best = op; bestScore = score;
+    }
+  }
+  return best;
+}
+
+// Main entry — run after each snapshot/ingest
+function runOperationEngine(acList, now) {
+  const groups = buildCandidateGroups(acList);
+  const seenOpIds = new Set();
+
+  for (const group of groups) {
+    const cCentroid = centroidOf(group);
+    const region = mostCommon(group.map(g => g.region));
+    const existing = matchOperation(group, cCentroid);
+
+    if (existing) {
+      // Update existing operation
+      existing.aircraft = group.map(g => compactMember(g));
+      existing.centroid = cCentroid;
+      existing.centroidHistory.push({ t: now, ...cCentroid });
+      if (existing.centroidHistory.length > 80) existing.centroidHistory.shift();
+      existing.cohesionHistory = existing.cohesionHistory || [];
+      existing.lastUpdated = now;
+      existing.region = region;
+
+      const metrics = computePatternMetrics(group, existing);
+      existing.patternMetrics = metrics;
+      existing.cohesionHistory.push(metrics.cohesionScore);
+      if (existing.cohesionHistory.length > 40) existing.cohesionHistory.shift();
+
+      const hyp = evaluateHypotheses(group, metrics, region);
+      const hypothesisChanged = existing.hypothesis !== hyp.label;
+      if (hypothesisChanged && existing.confidence >= 0.5) {
+        existing.timelineMarkers.push({ t: now, label: `HYP→${hyp.label}` });
+      }
+      existing.hypothesis = hyp.label;
+      existing.evidence = hyp.evidence;
+      existing.uncertainty = hyp.uncertainty;
+      existing.alternatives = hyp.alternatives;
+      existing.confidence = smoothConfidence(existing, hyp.score);
+      existing.confidenceHistory.push({ t: now, v: +existing.confidence.toFixed(3) });
+      if (existing.confidenceHistory.length > 300) existing.confidenceHistory.shift();
+      existing.durationMs = now - existing.createdAt;
+      existing.categoryMix = metrics.categoryMix;
+      existing.summary = buildOpSummary(existing);
+      existing.riskLevel = computeRiskLevel(existing);
+      updateOperationPhase(existing, now);
+      emitOperationAlerts(existing, hypothesisChanged);
+      seenOpIds.add(existing.id);
+    } else {
+      // Create new operation
+      const id = 'op-' + (++operationIdCounter).toString().padStart(4, '0');
+      const metrics = computePatternMetrics(group, null);
+      const hyp = evaluateHypotheses(group, metrics, region);
+      const op = {
+        id,
+        createdAt: now,
+        lastUpdated: now,
+        endedAt: null,
+        active: true,
+        phase: 'FORMING',
+        aircraft: group.map(g => compactMember(g)),
+        aircraftHistory: [],
+        centroid: cCentroid,
+        centroidHistory: [{ t: now, ...cCentroid }],
+        cohesionHistory: [metrics.cohesionScore],
+        region,
+        categoryMix: metrics.categoryMix,
+        hypothesis: hyp.label,
+        alternatives: hyp.alternatives,
+        confidence: hyp.score * 0.6, // dampened at start
+        confidenceHistory: [{ t: now, v: +(hyp.score * 0.6).toFixed(3) }],
+        evidence: hyp.evidence,
+        uncertainty: hyp.uncertainty,
+        patternMetrics: metrics,
+        durationMs: 0,
+        alertsIssued: [],
+        timelineMarkers: [{ t: now, label: 'FORMED' }],
+        summary: '',
+        riskLevel: 'LOW',
+      };
+      op.summary = buildOpSummary(op);
+      op.riskLevel = computeRiskLevel(op);
+      activeOperations.set(id, op);
+      seenOpIds.add(id);
+      if (op.confidence >= OP_TUNING.MIN_CONFIDENCE_EMIT) emitOperationAlerts(op, true);
+    }
+  }
+
+  // Handle unseen operations — apply grace / end logic
+  for (const [id, op] of activeOperations) {
+    if (seenOpIds.has(id) || !op.active) continue;
+    updateOperationPhase(op, now);
+    if (!op.active) {
+      op.timelineMarkers.push({ t: now, label: 'ENDED' });
+      operationArchive.push(op);
+      if (operationArchive.length > MAX_ARCHIVE) operationArchive.shift();
+      activeOperations.delete(id);
+    }
+  }
+
+  lastOpUpdateT = now;
+}
+
+function compactMember(a) {
+  return {
+    icao: a.icao, callsign: a.callsign, type: a.type, country: a.country,
+    category: a.category, lat: a.lat, lon: a.lon, altitude: a.altitude,
+    velocity: a.velocity, heading: a.heading, flag: a.flag,
+  };
+}
+
+function buildOpSummary(op) {
+  const cats = op.categoryMix || {};
+  const parts = [];
+  const order = ['TANKER','FIGHTER','BOMBER','AWACS','ISR','MARITIME','TRANSPORT','VIP','HELICOPTER'];
+  for (const k of order) if (cats[k]) parts.push(`${cats[k]} ${k.toLowerCase()}`);
+  return `${op.hypothesis} — ${parts.join(', ') || 'unknown mix'} over ${op.region}.`;
+}
+
+function emitOperationAlerts(op, isNew) {
+  const state = operationAlertState.get(op.id) || {};
+  const now = Date.now();
+  const THROTTLE_MS = 5 * 60 * 1000;
+
+  function fire(title, body, level) {
+    if (state.lastAlertT && now - state.lastAlertT < THROTTLE_MS && !isNew) return;
+    state.lastAlertT = now;
+    spawnToast({
+      level,
+      category: level === 'critical' ? 'CRITICAL OPERATION' : 'OPERATION',
+      title,
+      body,
+      onClick: () => { focusOperation(op.id); switchTab('operations'); },
+    });
+    op.alertsIssued.push({ t: now, title });
+  }
+
+  if (isNew && op.confidence >= OP_TUNING.MIN_CONFIDENCE_EMIT) {
+    fire(`${op.hypothesis} Detected`,
+      `${op.aircraft.length} aircraft in ${op.region} · ${Math.round(op.confidence * 100)}% confidence`,
+      op.riskLevel === 'CRITICAL' ? 'critical' : 'normal');
+  } else if (op.confidence >= OP_TUNING.STRONG_CONFIDENCE && state.lastRiskLevel !== op.riskLevel && op.riskLevel === 'HIGH') {
+    fire(`${op.hypothesis} Escalated`,
+      `Risk level: ${op.riskLevel} · ${op.aircraft.length} aircraft · ${Math.round(op.confidence*100)}% confidence`,
+      'critical');
+  } else if (op.phase === 'FRAGMENTING' && state.lastPhase !== 'FRAGMENTING') {
+    fire(`${op.hypothesis} Fragmenting`,
+      `Coherence dropping in ${op.region}. Observing dispersion.`,
+      'normal');
+  }
+  state.lastRiskLevel = op.riskLevel;
+  state.lastPhase = op.phase;
+  state.lastHypothesis = op.hypothesis;
+  operationAlertState.set(op.id, state);
+}
+
+function focusOperation(opId) {
+  const op = activeOperations.get(opId) || operationArchive.find(o => o.id === opId);
+  if (!op || !globeInst) return;
+  globeInst.pointOfView({ lat: op.centroid.lat, lng: op.centroid.lon, altitude: 1.4 }, 1500);
+  selectedOperationId = opId;
+  if (op.aircraft[0]) selectedIcao = op.aircraft[0].icao;
+  refreshGlobe();
+  renderOperations();
+  renderList();
+}
+
+// Historical operation reconstruction — replay state for operations
+function getOperationsAt(timestamp) {
+  const now = Date.now();
+  const results = [];
+  // Active operations still relevant
+  for (const [, op] of activeOperations) {
+    if (op.createdAt <= timestamp && (!op.endedAt || op.endedAt >= timestamp)) {
+      results.push(snapshotOp(op, timestamp));
+    }
+  }
+  // Archived operations that were active at that time
+  for (const op of operationArchive) {
+    if (op.createdAt <= timestamp && op.endedAt >= timestamp) {
+      results.push(snapshotOp(op, timestamp));
+    }
+  }
+  return results;
+}
+
+function snapshotOp(op, timestamp) {
+  // Reconstruct centroid + confidence at that historic moment
+  let centroid = op.centroid;
+  if (op.centroidHistory && op.centroidHistory.length) {
+    for (let i = op.centroidHistory.length - 1; i >= 0; i--) {
+      if (op.centroidHistory[i].t <= timestamp) { centroid = op.centroidHistory[i]; break; }
+    }
+  }
+  let confidence = op.confidence;
+  if (op.confidenceHistory && op.confidenceHistory.length) {
+    for (let i = op.confidenceHistory.length - 1; i >= 0; i--) {
+      if (op.confidenceHistory[i].t <= timestamp) { confidence = op.confidenceHistory[i].v; break; }
+    }
+  }
+  return { ...op, centroid, confidence };
+}
+
+let selectedOperationId = null;
+
+// ============================================================
+// NEW v4.0: ALTITUDE ANOMALY DETECTION
+// Flag aircraft whose altitude is far from the median of their
+// region, and whose altitude trend is sustained (not transient).
+// ============================================================
+function detectAltitudeAnomalies() {
+  const out = [];
+  if (!snapshots.length) return out;
+  const latest = snapshots[snapshots.length - 1];
+  // Group by region and compute median altitude for airborne peers
+  const byRegion = {};
+  for (const [, a] of latest.acs) {
+    if (a.onGround) continue;
+    if (!byRegion[a.region]) byRegion[a.region] = [];
+    byRegion[a.region].push(a);
+  }
+  for (const [region, peers] of Object.entries(byRegion)) {
+    if (peers.length < 3) continue;
+    const alts = peers.map(p => p.alt || 0).sort((a, b) => a - b);
+    const median = alts[Math.floor(alts.length / 2)];
+    const iqr = (alts[Math.floor(alts.length * 0.75)] - alts[Math.floor(alts.length * 0.25)]) || 1;
+    for (const a of peers) {
+      const delta = (a.alt || 0) - median;
+      // Must be 2+ IQRs and at least 8000 ft from median
+      if (Math.abs(delta) >= 2 * iqr && Math.abs(delta) >= 8000) {
+        out.push({
+          icao: [...latest.acs.keys()].find(k => latest.acs.get(k) === a),
+          callsign: a.callsign, type: a.type, region,
+          altitude: a.alt, median: Math.round(median),
+          delta: Math.round(delta),
+          direction: delta > 0 ? 'above' : 'below',
+        });
+      }
+    }
+  }
+  return out;
+}
+
+// ============================================================
+// FETCH
+// ============================================================
+async function tryFetch(url) {
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return await res.json();
+}
+
+function ingest(data, sourceLabel, viaProxy) {
+  const acList = data.ac || [];
+  const seen = new Set();
+
+  for (const a of acList) {
+    const lat = a.lat, lon = a.lon;
+    if (lat == null || lon == null) continue;
+
+    const icao = (a.hex || '').toLowerCase();
+    seen.add(icao);
+    const country = lookupCountry(icao);
+    const onGround = a.alt_baro === 'ground';
+    const altFt = onGround ? 0 : (a.alt_geom || a.alt_baro || 0);
+    const callsign = (a.flight || '').trim() || (a.r || icao.toUpperCase());
+    const type = (a.t || '').toUpperCase();
+
+    const fields = {
+      icao, callsign,
+      registration: a.r || '',
+      type,
+      typeDesc: TYPE_DESCRIPTIONS[type] || a.desc || '',
+      category: categorizeType(type),
+      country: country.name, flag: country.flag,
+      lat, lon,
+      displayLat: lat, displayLng: lon,
+      altitude: typeof altFt === 'number' ? altFt : 0,
+      on_ground: onGround,
+      velocity: a.gs || 0,
+      heading: a.track != null ? a.track : (a.true_heading || 0),
+      vertical_rate: a.baro_rate || a.geom_rate || 0,
+      squawk: a.squawk || '----',
+      region: classifyRegion(lat, lon),
+      lastUpdate: Date.now(),
+    };
+
+    if (acById.has(icao)) {
+      const existing = acById.get(icao);
+      // NEW v5.0: Smoothing state — capture last authoritative position so
+      // the animation loop can interpolate rather than snap on each poll.
+      fields.prevLat = existing.lat;
+      fields.prevLon = existing.lon;
+      fields.prevAlt = existing.altitude;
+      fields.prevHeading = existing.heading;
+      fields.prevUpdate = existing.lastUpdate;
+      // Sanity check: reject impossible jumps (bad data)
+      const dNM = haversineNM(existing.lat, existing.lon, lat, lon);
+      const dtSec = Math.max(1, (fields.lastUpdate - existing.lastUpdate) / 1000);
+      const maxPossibleNM = (2200 / 3600) * dtSec; // ~Mach 3.3 headroom
+      if (dNM > maxPossibleNM && dNM > 50) {
+        // Treat as erroneous — keep previous and mark with a partial update
+        fields.lat = existing.lat;
+        fields.lon = existing.lon;
+        fields.prevLat = existing.prevLat || existing.lat;
+        fields.prevLon = existing.prevLon || existing.lon;
+        fields.displayLat = existing.displayLat;
+        fields.displayLng = existing.displayLng;
+        fields._jumpRejected = true;
+      }
+      Object.assign(existing, fields);
+    } else {
+      // First sighting — previous = current to avoid a false animation
+      fields.prevLat = lat; fields.prevLon = lon;
+      fields.prevAlt = fields.altitude; fields.prevHeading = fields.heading;
+      fields.prevUpdate = fields.lastUpdate;
+      acById.set(icao, fields);
+    }
+  }
+
+  for (const icao of Array.from(acById.keys())) {
+    if (!seen.has(icao)) acById.delete(icao);
+  }
+
+  aircraft = Array.from(acById.values());
+  activeSourceName = sourceLabel + (viaProxy ? ' (proxied)' : '');
+  consecutiveErrors = 0;
+  setApiStatus('green', activeSourceName.toUpperCase() + ' • ' + aircraft.length + ' MIL CONTACTS');
+
+  // --- NEW v3.0: Feed time-series history, baselines, and events ---
+  const snapT = Date.now();
+  pushSnapshot(aircraft, snapT);
+  updatePatternBaseline(aircraft, snapT);
+  detectEvents();
+  // --- NEW v5.0: Operation Detection Engine ---
+  runOperationEngine(aircraft, snapT);
+
+  analyses = analyzeStrategic(aircraft);
+  renderAnalysis();
+  renderEvents();
+  renderPatterns();
+  renderOperations();          // NEW v5.0
+  renderTimelineMarks();
+  if (mode === 'LIVE') {
+    renderList();
+    refreshGlobe();
+    updateTimelineUI();
+  } else {
+    renderFromHistory();
+  }
+  document.getElementById('contact-count').textContent = String(aircraft.length).padStart(3, '0');
+}
+
+async function fetchAircraft() {
+  if (isLoading) return;
+  isLoading = true;
+  document.getElementById('loading').classList.add('show');
+  setApiStatus('amber', 'POLLING...');
+
+  let lastErr = null;
+  for (const source of DATA_SOURCES) {
+    try {
+      const data = await tryFetch(source.url);
+      ingest(data, source.name, false);
+      finalizeFetch();
+      return;
+    } catch (err) {
+      lastErr = err;
+      console.warn('Direct ' + source.name + ' failed:', err.message);
+    }
+  }
+
+  setApiStatus('amber', 'TRYING PROXIES...');
+  for (const proxy of CORS_PROXIES) {
+    for (const source of DATA_SOURCES) {
+      try {
+        const data = await tryFetch(proxy.wrap(source.url));
+        ingest(data, source.name, true);
+        finalizeFetch();
+        return;
+      } catch (err) {
+        lastErr = err;
+        console.warn(proxy.name + '/' + source.name + ' failed:', err.message);
+      }
+    }
+  }
+
+  finalizeFetch();
+  consecutiveErrors++;
+  setApiStatus('red', 'ALL SOURCES OFFLINE');
+  if (consecutiveErrors === 1) {
+    showNotice('No ADS-B sources reachable (' + (lastErr ? lastErr.message : 'unknown') +
+      '). If this persists, run: python -m http.server 8000 in this folder, then open http://localhost:8000/skywatch.html');
+  }
+}
+
+function finalizeFetch() {
+  isLoading = false;
+  document.getElementById('loading').classList.remove('show');
+  nextPollTime = Date.now() + POLL_INTERVAL_SEC * 1000;
+}
+
+// ============================================================
+// LIVE INTERPOLATION (dead reckoning)
+// ============================================================
+function movePosition(lat, lon, bearingDeg, distMeters) {
+  const R = 6371000;
+  const d = distMeters / R;
+  const th = bearingDeg * Math.PI / 180;
+  const p1 = lat * Math.PI / 180;
+  const l1 = lon * Math.PI / 180;
+  const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(th));
+  const l2 = l1 + Math.atan2(
+    Math.sin(th) * Math.sin(d) * Math.cos(p1),
+    Math.cos(d) - Math.sin(p1) * Math.sin(p2)
+  );
+  return {
+    lat: p2 * 180 / Math.PI,
+    lng: ((l2 * 180 / Math.PI + 540) % 360) - 180
+  };
+}
+
+// UPGRADED v5.0: Smoothed interpolation.
+// For the ~30 s between polls we blend from the previous known
+// position to the latest one using eased lerp — eliminates the
+// "teleport" glitch when the API returns inconsistent updates.
+// After the blend completes we dead-reckon forward using velocity
+// so aircraft still appear to move between polls.
+function tickInterpolation() {
+  if (mode !== 'LIVE') return;
+  if (!aircraft.length || !globeInst) return;
+  const now = Date.now();
+  const BLEND_MS = 4000; // time to ease from previous → latest
+  for (const ac of aircraft) {
+    if (ac.on_ground) {
+      ac.displayLat = ac.lat; ac.displayLng = ac.lon;
+      continue;
+    }
+    const sinceUpdate = now - ac.lastUpdate;
+    // Phase 1: ease from previous → latest over BLEND_MS
+    if (sinceUpdate < BLEND_MS && ac.prevLat != null && (ac.prevLat !== ac.lat || ac.prevLon !== ac.lon)) {
+      const t = easeInOutCubic(Math.max(0, Math.min(1, sinceUpdate / BLEND_MS)));
+      const d = haversineNM(ac.prevLat, ac.prevLon, ac.lat, ac.lon);
+      let lat, lng;
+      if (d > 3) {
+        const g = slerpLatLon(ac.prevLat, ac.prevLon, ac.lat, ac.lon, t);
+        lat = g.lat; lng = g.lng;
+      } else {
+        lat = ac.prevLat + (ac.lat - ac.prevLat) * t;
+        let dLon = ac.lon - ac.prevLon;
+        if (dLon > 180) dLon -= 360;
+        if (dLon < -180) dLon += 360;
+        lng = ((ac.prevLon + dLon * t + 540) % 360) - 180;
+      }
+      ac.displayLat = lat;
+      ac.displayLng = lng;
+      continue;
+    }
+    // Phase 2: dead-reckon forward from the latest authoritative fix
+    if (!ac.velocity || ac.velocity < 1) {
+      ac.displayLat = ac.lat; ac.displayLng = ac.lon;
+      continue;
+    }
+    const elapsedSec = (now - ac.lastUpdate) / 1000;
+    const distMeters = ac.velocity * 0.5144 * elapsedSec;
+    const moved = movePosition(ac.lat, ac.lon, ac.heading, distMeters);
+    ac.displayLat = moved.lat;
+    ac.displayLng = moved.lng;
+  }
+  refreshGlobe();
+}
+
+// ============================================================
+// STRATEGIC ANALYSIS ENGINE
+// ============================================================
+function distanceNM(lat1, lon1, lat2, lon2) {
+  const R = 3440.065;
+  const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
+  const dp = (lat2 - lat1) * Math.PI / 180;
+  const dl = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dp/2)**2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+function findClusters(planes, radiusNM) {
+  const clusters = [];
+  const visited = new Set();
+  for (const p of planes) {
+    if (visited.has(p.icao) || p.on_ground) continue;
+    const cluster = [p];
+    visited.add(p.icao);
+    const queue = [p];
+    while (queue.length) {
+      const cur = queue.shift();
+      for (const q of planes) {
+        if (visited.has(q.icao) || q.on_ground) continue;
+        if (distanceNM(cur.lat, cur.lon, q.lat, q.lon) <= radiusNM) {
+          visited.add(q.icao);
+          cluster.push(q);
+          queue.push(q);
+        }
+      }
+    }
+    if (cluster.length >= 2) clusters.push(cluster);
+  }
+  return clusters;
+}
+
+function analyzeStrategic(planes) {
+  const out = [];
+
+  for (const p of planes) {
+    if (p.on_ground) continue;
+    const cs = p.callsign.toUpperCase();
+    const t = p.type;
+
+    if (t === 'VC25' || /^(AF1|AF2|VENUS\d+|EXEC1|EXEC2|SAM\d+)$/.test(cs)) {
+      out.push({
+        priority: 0, title: 'POTUS-Coded Aircraft Active',
+        desc: `${cs} (${p.typeDesc || t}) over ${p.region}. VC-25/SAM callsigns are restricted to Presidential or executive missions.`,
+        tags: ['VVIP', t, p.country], icao: p.icao,
+      });
+    }
+    if (t === 'U2') {
+      out.push({
+        priority: 1, title: 'U-2 Dragon Lady Airborne',
+        desc: `Strategic high-altitude reconnaissance active over ${p.region}. U-2 sorties typically last 8–10 hrs and indicate dedicated overhead collection.`,
+        tags: ['STRATEGIC ISR', t], icao: p.icao,
+      });
+    }
+    if (TYPE_CATEGORIES.BOMBER.has(t)) {
+      const overWater = p.region === 'Open Ocean' || /Pacific|Atlantic|Sea|Arctic/.test(p.region);
+      out.push({
+        priority: overWater ? 1 : 2,
+        title: 'Strategic Bomber Active',
+        desc: `${cs} (${p.typeDesc || t}) ${overWater ? 'patrolling' : 'transiting'} ${p.region}. ${overWater ? 'Long-range bomber sorties over open water are typically Bomber Task Force or show-of-force missions.' : 'Likely training or repositioning.'}`,
+        tags: ['BOMBER', t, p.country], icao: p.icao,
+      });
+    }
+    if (t === 'RC135' || t === 'R135' || t === 'EP3') {
+      const sensitive = /Black Sea|Baltic|Korean|Sea of Japan|East China|South China|Russian/.test(p.region);
+      if (sensitive) {
+        out.push({
+          priority: 1, title: 'SIGINT / COMINT Mission',
+          desc: `${cs} (${p.typeDesc || t}) operating over ${p.region}. RC-135 / EP-3 platforms collect signals intelligence; presence here suggests dedicated monitoring of regional military communications and radars.`,
+          tags: ['SIGINT', t], icao: p.icao,
+        });
+      }
+    }
+    if (t === 'P8' || t === 'P3' || t === 'P3C') {
+      const contested = /South China|East China|Black Sea|Baltic|Sea of Japan|Arctic/.test(p.region);
+      if (contested) {
+        out.push({
+          priority: 2, title: 'Maritime Patrol Active',
+          desc: `${cs} (${p.typeDesc || t}) conducting maritime patrol over ${p.region}. Likely surface and sub-surface tracking.`,
+          tags: ['ASW', t], icao: p.icao,
+        });
+      }
+    }
+    if (TYPE_CATEGORIES.AWACS.has(t)) {
+      out.push({
+        priority: 2, title: 'AWACS On Station',
+        desc: `${cs} (${p.typeDesc || t}) providing airborne early warning over ${p.region}. Long-endurance C2 orbit; typically supports a wider operation underway.`,
+        tags: ['AWACS', 'C2', t], icao: p.icao,
+      });
+    }
+  }
+
+  const clusters = findClusters(planes, 150);
+  for (const cl of clusters) {
+    const cats = {};
+    for (const p of cl) cats[p.category] = (cats[p.category] || 0) + 1;
+    const region = cl[0].region;
+    const countries = Array.from(new Set(cl.map(p => p.country)));
+
+    if (cats.TANKER >= 1 && cats.FIGHTER >= 2) {
+      out.push({
+        priority: 1, title: 'Air-to-Air Refueling Operation',
+        desc: `${cats.TANKER} tanker(s) co-located with ${cats.FIGHTER} fighter(s) over ${region}. Composition consistent with an active refueling track or fighter deployment with tanker support.`,
+        tags: ['AAR', region, ...countries.slice(0, 2)], icao: cl[0].icao,
+      });
+    }
+    if (cats.TRANSPORT >= 3) {
+      out.push({
+        priority: 2, title: 'Strategic Airlift Surge',
+        desc: `${cats.TRANSPORT} cargo aircraft in proximity over ${region}. Cluster of heavy-lift platforms suggests sustained airlift — resupply, troop movement, or humanitarian operation.`,
+        tags: ['AIRLIFT', region, ...countries.slice(0, 2)], icao: cl[0].icao,
+      });
+    }
+    if (cats.FIGHTER >= 4 && !cats.TANKER) {
+      out.push({
+        priority: 2, title: 'Fighter Formation / Exercise',
+        desc: `${cats.FIGHTER} fighter aircraft in formation over ${region}. Likely large-force training, CAP, or ferry to a forward base.`,
+        tags: ['FORMATION', region, ...countries.slice(0, 2)], icao: cl[0].icao,
+      });
+    }
+    if (countries.length >= 3 && cl.length >= 4) {
+      out.push({
+        priority: 2, title: 'Multinational Air Activity',
+        desc: `${cl.length} aircraft from ${countries.length} nations (${countries.slice(0, 4).join(', ')}) operating in proximity over ${region}. Consistent with allied exercise, joint patrol, or coordinated deployment.`,
+        tags: ['MULTINATIONAL', region], icao: cl[0].icao,
+      });
+    }
+  }
+
+  const byRegion = {};
+  for (const p of planes) {
+    if (p.on_ground) continue;
+    if (!byRegion[p.region]) byRegion[p.region] = [];
+    byRegion[p.region].push(p);
+  }
+  for (const [region, ps] of Object.entries(byRegion)) {
+    if (region === 'Open Ocean' || region === 'CONUS') continue;
+    if (ps.length >= 8) {
+      const cats = {};
+      for (const p of ps) cats[p.category] = (cats[p.category] || 0) + 1;
+      const topCats = Object.entries(cats).sort((a,b) => b[1]-a[1]).slice(0,3)
+        .map(([c,n]) => `${n} ${c.toLowerCase()}`).join(', ');
+      out.push({
+        priority: 3, title: `Heavy ${region} Activity`,
+        desc: `${ps.length} military contacts in ${region} (${topCats}). Above-baseline regional presence.`,
+        tags: ['REGIONAL', region], icao: ps[0].icao,
+      });
+    }
+  }
+
+  const cats = {};
+  for (const p of planes) cats[p.category] = (cats[p.category] || 0) + 1;
+  const summary = Object.entries(cats)
+    .filter(([k]) => k !== 'OTHER')
+    .sort((a,b) => b[1]-a[1])
+    .map(([k,v]) => `${v} ${k.toLowerCase()}`)
+    .join(' · ');
+  if (summary) {
+    out.push({
+      priority: 4, title: 'Global Fleet Snapshot',
+      desc: `${planes.length} military contacts tracked worldwide: ${summary}.`,
+      tags: ['SUMMARY'], icao: null,
+    });
+  }
+
+  const seen = new Set();
+  const deduped = [];
+  for (const o of out) {
+    const k = o.title + '|' + (o.icao || '');
+    if (seen.has(k)) continue;
+    seen.add(k);
+    deduped.push(o);
+  }
+  deduped.sort((a, b) => a.priority - b.priority);
+  return deduped;
+}
+
+// ============================================================
+// RENDER
+// ============================================================
+function renderAnalysis() {
+  const body = document.getElementById('pane-analysis');
+  document.getElementById('tab-count-analysis').textContent = analyses.length;
+  if (analyses.length === 0) {
+    body.innerHTML = '<div class="ap-empty">NO NOTABLE ACTIVITY</div>';
+    document.getElementById('analysis-time').textContent = new Date().toISOString().slice(11, 19) + 'Z';
+    return;
+  }
+
+  const groups = { 0: [], 1: [], 2: [], 3: [], 4: [] };
+  for (const a of analyses) groups[a.priority].push(a);
+  const labels = {
+    0: { name: 'CRITICAL', cls: 'critical' },
+    1: { name: 'HIGH PRIORITY', cls: 'high' },
+    2: { name: 'NOTABLE', cls: 'medium' },
+    3: { name: 'CONTEXTUAL', cls: 'low' },
+    4: { name: 'SUMMARY', cls: 'low' },
+  };
+
+  let html = '';
+  for (const pri of [0, 1, 2, 3, 4]) {
+    const items = groups[pri];
+    if (!items.length) continue;
+    html += `<div class="ap-section">
+      <div class="ap-section-title ${labels[pri].cls}">
+        ${labels[pri].name}
+        <span class="count">${items.length}</span>
+      </div>`;
+    for (const it of items) {
+      const tags = (it.tags || []).map(t => `<span class="ap-tag">${escapeHtml(t)}</span>`).join('');
+      html += `<div class="ap-item ${labels[pri].cls}" data-icao="${it.icao || ''}">
+        <div class="ap-item-title">${escapeHtml(it.title)}</div>
+        <div class="ap-item-desc">${escapeHtml(it.desc)}</div>
+        ${tags ? `<div class="ap-item-tags">${tags}</div>` : ''}
+      </div>`;
+    }
+    html += `</div>`;
+  }
+  body.innerHTML = html;
+
+  body.querySelectorAll('.ap-item').forEach(el => {
+    const icao = el.dataset.icao;
+    if (icao) el.addEventListener('click', () => selectAircraft(icao));
+  });
+  document.getElementById('analysis-time').textContent = new Date().toISOString().slice(11, 19) + 'Z';
+}
+
+// ============================================================
+// NEW v5.0: RENDER OPERATIONS PANE
+// Uses the Operations tab. Each operation gets a card with phase,
+// risk, confidence bar, metadata, and click-to-inspect behavior.
+// Clicking a card focuses the globe on the operation centroid and
+// expands the inline inspector showing evidence + uncertainty +
+// all pattern metrics.
+// ============================================================
+function renderOperations() {
+  const pane = document.getElementById('pane-operations');
+  if (!pane) return;
+  // Compose active operations + archived (recent)
+  const live = Array.from(activeOperations.values())
+    .filter(o => o.confidence >= OP_TUNING.MIN_CONFIDENCE_EMIT)
+    .sort((a, b) => {
+      // Active/stable first, then by confidence
+      const phaseRank = { STABLE: 0, ACTIVE: 1, FORMING: 2, FRAGMENTING: 3, ENDED: 4 };
+      const ap = phaseRank[a.phase] ?? 5, bp = phaseRank[b.phase] ?? 5;
+      if (ap !== bp) return ap - bp;
+      return b.confidence - a.confidence;
+    });
+  const recent = operationArchive
+    .filter(o => Date.now() - o.endedAt < 30 * 60 * 1000)
+    .slice(-6);
+
+  document.getElementById('tab-count-operations').textContent = live.length;
+  document.querySelector('[data-tab="operations"]').classList.toggle('has-anomaly',
+    live.some(o => o.riskLevel === 'HIGH' || o.riskLevel === 'CRITICAL'));
+
+  if (live.length === 0 && recent.length === 0) {
+    pane.innerHTML = `<div class="ap-empty">NO OPERATIONS DETECTED<br><br><span style="font-size:9px">Operations emerge when 2+ aircraft show sustained coordinated behavior.</span></div>`;
+    return;
+  }
+
+  let html = '';
+  if (live.length) {
+    html += `<div class="ap-section">
+      <div class="ap-section-title high">ACTIVE OPERATIONS <span class="count">${live.length}</span></div>`;
+    for (const op of live) html += renderOpCard(op);
+    html += `</div>`;
+  }
+  if (recent.length) {
+    html += `<div class="ap-section">
+      <div class="ap-section-title low">RECENT (ENDED) <span class="count">${recent.length}</span></div>`;
+    for (const op of recent) html += renderOpCard(op);
+    html += `</div>`;
+  }
+  pane.innerHTML = html;
+
+  pane.querySelectorAll('.op-card').forEach(el => {
+    el.addEventListener('click', () => {
+      const id = el.dataset.opid;
+      if (selectedOperationId === id) {
+        selectedOperationId = null;
+      } else {
+        selectedOperationId = id;
+        const op = activeOperations.get(id) || operationArchive.find(o => o.id === id);
+        if (op && globeInst) {
+          globeInst.pointOfView({ lat: op.centroid.lat, lng: op.centroid.lon, altitude: 1.4 }, 1200);
+        }
+      }
+      renderOperations();
+      refreshGlobe();
+    });
+  });
+}
+
+function renderOpCard(op) {
+  const isSel = op.id === selectedOperationId;
+  const durStr = formatDuration(op.durationMs || (Date.now() - op.createdAt));
+  const conf = Math.round((op.confidence || 0) * 100);
+  const phaseCls = `phase-${op.phase}`;
+  const riskCls = `risk-${op.riskLevel}`;
+  const evidenceHtml = (op.evidence || []).slice(0, 3).map(e =>
+    `<span class="ev-item">${escapeHtml(e)}</span>`).join('');
+
+  // Inline inspector when selected
+  const inspector = isSel ? renderOpInspector(op) : '';
+
+  return `
+    <div class="op-card ${phaseCls} ${riskCls} ${isSel ? 'selected' : ''}" data-opid="${op.id}">
+      <div class="op-card-header">
+        <div class="op-card-title">${escapeHtml(op.hypothesis)}</div>
+        <div class="op-card-id">${op.id.toUpperCase()}</div>
+      </div>
+      <div class="op-card-badges">
+        <span class="op-badge op-badge-phase ${op.phase}">${op.phase}</span>
+        <span class="op-badge op-badge-risk ${op.riskLevel}">${op.riskLevel}</span>
+      </div>
+      <div class="op-card-meta">
+        <span><b>${op.aircraft.length}</b> aircraft</span>
+        <span>·</span>
+        <span><b>${durStr}</b> active</span>
+        <span>·</span>
+        <span>${escapeHtml(op.region)}</span>
+      </div>
+      <div class="op-card-confidence">
+        <div class="op-conf-bar"><div class="op-conf-fill" style="width:${conf}%"></div></div>
+        <span>${conf}%</span>
+      </div>
+      ${evidenceHtml ? `<div class="op-card-evidence">${evidenceHtml}</div>` : ''}
+    </div>
+    ${inspector}
+  `;
+}
+
+function renderOpInspector(op) {
+  const m = op.patternMetrics || {};
+  const cats = op.categoryMix || {};
+  const catList = Object.entries(cats).map(([k, v]) => `${v}× ${k.toLowerCase()}`).join(', ');
+  const memberList = op.aircraft.slice(0, 10).map(a =>
+    `<span class="ev-item">${escapeHtml(a.callsign)} · ${escapeHtml(a.type || '—')} · ${escapeHtml(a.country || '')}</span>`).join('');
+  const evidenceList = (op.evidence || []).map(e => `<div class="op-insp-li">${escapeHtml(e)}</div>`).join('');
+  const uncertaintyList = (op.uncertainty || []).map(u => `<div class="op-insp-li warn">${escapeHtml(u)}</div>`).join('');
+  const altList = (op.alternatives || []).length
+    ? `<div class="op-insp-li">Alternatives considered: ${op.alternatives.map(escapeHtml).join(', ')}</div>` : '';
+
+  // Metric bars
+  const metric = (label, val) => {
+    const pct = Math.round((val || 0) * 100);
+    return `<div class="op-metric">
+      <span>${label}</span>
+      <span><span class="op-metric-val">${pct}%</span><span class="op-metric-bar"><span class="op-metric-bar-fill" style="width:${pct}%"></span></span></span>
+    </div>`;
+  };
+
+  return `
+    <div class="op-inspector">
+      <div class="op-insp-row"><span class="op-insp-label">Operation ID</span><span class="op-insp-val">${op.id.toUpperCase()}</span></div>
+      <div class="op-insp-row"><span class="op-insp-label">Phase</span><span class="op-insp-val">${op.phase}</span></div>
+      <div class="op-insp-row"><span class="op-insp-label">Hypothesis</span><span class="op-insp-val">${escapeHtml(op.hypothesis)}</span></div>
+      <div class="op-insp-row"><span class="op-insp-label">Risk Level</span><span class="op-insp-val">${op.riskLevel}</span></div>
+      <div class="op-insp-row"><span class="op-insp-label">Mix</span><span class="op-insp-val">${escapeHtml(catList)}</span></div>
+      <div class="op-insp-row"><span class="op-insp-label">Centroid</span><span class="op-insp-val">${op.centroid.lat.toFixed(2)}, ${op.centroid.lon.toFixed(2)}</span></div>
+
+      <div class="op-insp-section">
+        <div class="op-insp-title">Pattern Metrics</div>
+        <div class="op-metrics-grid">
+          ${metric('Cohesion', m.cohesionScore)}
+          ${metric('Heading alignment', m.headingAlignment)}
+          ${metric('Speed similarity', m.speedSimilarity)}
+          ${metric('Altitude similarity', m.altitudeSimilarity)}
+          ${metric('Orbit pattern', m.orbitScore)}
+          ${metric('Rendezvous', m.rendezvousScore)}
+          ${metric('Corridor', m.corridorScore)}
+          ${metric('Tanker-receiver', m.tankerReceiverScore)}
+          ${metric('Support presence', m.supportPresenceScore)}
+          ${metric('Persistence', m.persistenceScore)}
+        </div>
+      </div>
+
+      <div class="op-insp-section">
+        <div class="op-insp-title">Evidence</div>
+        <div class="op-insp-list">${evidenceList || '<div class="op-insp-li">No specific evidence recorded.</div>'}</div>
+      </div>
+
+      ${uncertaintyList ? `<div class="op-insp-section">
+        <div class="op-insp-title warn">Uncertainty</div>
+        <div class="op-insp-list">${uncertaintyList}${altList}</div>
+      </div>` : (altList ? `<div class="op-insp-section"><div class="op-insp-title">Notes</div><div class="op-insp-list">${altList}</div></div>` : '')}
+
+      <div class="op-insp-section">
+        <div class="op-insp-title">Members (${op.aircraft.length})</div>
+        <div class="op-insp-list">${memberList}</div>
+      </div>
+    </div>
+  `;
+}
+
+// NEW v3.0: Render the EVENTS pane — time-windowed detected patterns
+function renderEvents() {
+  const pane = document.getElementById('pane-events');
+  const activeCount = detectedEvents.filter(e => e.active).length;
+  document.getElementById('tab-count-events').textContent = detectedEvents.length;
+  if (detectedEvents.length === 0) {
+    pane.innerHTML = '<div class="ap-empty">NO EVENTS DETECTED<br><br><span style="font-size:9px">Events require ~3 min of sustained activity before emerging.</span></div>';
+    return;
+  }
+  // Group active vs historical
+  const active = detectedEvents.filter(e => e.active);
+  const past = detectedEvents.filter(e => !e.active);
+  let html = '';
+  if (active.length) {
+    html += `<div class="ap-section">
+      <div class="ap-section-title high">ACTIVE EVENTS <span class="count">${active.length}</span></div>`;
+    for (const e of active) html += renderEventItem(e);
+    html += `</div>`;
+  }
+  if (past.length) {
+    html += `<div class="ap-section">
+      <div class="ap-section-title low">RECENT (CONCLUDED) <span class="count">${past.length}</span></div>`;
+    for (const e of past) html += renderEventItem(e);
+    html += `</div>`;
+  }
+  pane.innerHTML = html;
+
+  pane.querySelectorAll('.event-item').forEach(el => {
+    el.addEventListener('click', () => {
+      const evtId = el.dataset.evtid;
+      const evt = detectedEvents.find(e => e.id === evtId);
+      if (evt) jumpToEvent(evt);
+    });
+  });
+}
+function renderEventItem(e) {
+  const durMin = Math.round((e.endTime - e.startTime) / 60000);
+  const priCls = e.priority <= 1 ? 'high' : e.priority === 2 ? 'medium' : '';
+  const activeCls = e.active ? 'active-event' : '';
+  const lowConfCls = e.confidence < 0.75 ? 'low-confidence' : '';
+  const conf = Math.round((e.confidence || 0) * 100);
+  const startStr = new Date(e.startTime).toISOString().slice(11, 16);
+  const endStr = new Date(e.endTime).toISOString().slice(11, 16);
+  const members = e.aircraft.slice(0, 6).map(a => escapeHtml(a.callsign)).join(', ') +
+    (e.aircraft.length > 6 ? ` +${e.aircraft.length - 6}` : '');
+  const tags = (e.tags || []).map(t => `<span class="event-tag">${escapeHtml(t)}</span>`).join('');
+  // NEW v4.0: Show confidence component breakdown on hover
+  const comp = e.components || {};
+  const compTitle = `prox ${((comp.proximity||0)*100)|0}% · vel ${((comp.velocity||0)*100)|0}% · alt ${((comp.altitude||0)*100)|0}% · dur ${((comp.duration||0)*100)|0}%`;
+  return `
+    <div class="event-item ${priCls} ${activeCls} ${lowConfCls}" data-evtid="${e.id}" title="${compTitle}">
+      <div class="event-header">
+        <div class="event-title">${escapeHtml(e.type)}</div>
+        <div class="event-duration">${durMin} MIN · ${startStr}–${endStr}Z</div>
+      </div>
+      <div class="event-desc">${escapeHtml(e.description)}</div>
+      <div class="event-meta">
+        <span class="event-confidence"><span class="event-confidence-fill" style="width:${conf}%"></span></span>
+        <span>${conf}% confidence</span>
+        <span>·</span>
+        <span>${e.aircraft.length} aircraft: ${members}</span>
+      </div>
+      ${tags ? `<div class="event-tags">${tags}</div>` : ''}
+    </div>`;
+}
+
+// NEW v3.0: Render the PATTERNS pane — baselines and anomalies
+function renderPatterns() {
+  const pane = document.getElementById('pane-patterns');
+  const anomalies = baselineResult.anomalousRegions || [];
+  const rares = baselineResult.rareTypes || [];
+  const loiterers = baselineResult.loiterers || [];
+  const altAnomalies = baselineResult.altAnomalies || [];
+  const total = anomalies.length + rares.length + loiterers.length + altAnomalies.length;
+  document.getElementById('tab-count-patterns').textContent = total;
+  document.querySelector('[data-tab="patterns"]').classList.toggle('has-anomaly', total > 0);
+
+  if (total === 0 && snapshots.length < BASELINE_MIN_SAMPLES) {
+    pane.innerHTML = `<div class="ap-empty">BUILDING BASELINE…<br><br><span style="font-size:9px">${snapshots.length} / ${BASELINE_MIN_SAMPLES} samples collected.</span></div>`;
+    return;
+  }
+  if (total === 0) {
+    pane.innerHTML = `<div class="ap-empty">ALL ACTIVITY WITHIN BASELINE<br><br><span style="font-size:9px">Baseline built from ${snapshots.length} polls.</span></div>`;
+    return;
+  }
+  let html = '';
+  if (anomalies.length) {
+    html += `<div class="ap-section">
+      <div class="ap-section-title high">HIGH ACTIVITY <span class="count">${anomalies.length}</span></div>`;
+    for (const a of anomalies) {
+      html += `<div class="ap-item high">
+        <div class="ap-item-title">${escapeHtml(a.region)}</div>
+        <div class="ap-item-desc">Current count (${a.current}) is ${a.sigma}σ above recent 20-min baseline (mean ${a.mean}). Above-typical regional density.</div>
+        <div class="ap-item-tags"><span class="event-tag anomaly">ACTIVITY SPIKE</span></div>
+      </div>`;
+    }
+    html += `</div>`;
+  }
+  if (altAnomalies.length) {
+    html += `<div class="ap-section">
+      <div class="ap-section-title high">UNUSUAL ALTITUDE <span class="count">${altAnomalies.length}</span></div>`;
+    for (const x of altAnomalies) {
+      const deltaK = (x.delta / 1000).toFixed(1);
+      html += `<div class="ap-item high" data-icao="${x.icao}">
+        <div class="ap-item-title">${escapeHtml(x.callsign)} · ${escapeHtml(x.type || '—')}</div>
+        <div class="ap-item-desc">${x.direction === 'above' ? '+' : ''}${deltaK}K ft ${x.direction} regional median (${(x.median/1000).toFixed(1)}K ft) in ${escapeHtml(x.region)}. Significant outlier from typical altitude band.</div>
+        <div class="ap-item-tags"><span class="event-tag anomaly">UNUSUAL ALTITUDE</span></div>
+      </div>`;
+    }
+    html += `</div>`;
+  }
+  if (rares.length) {
+    html += `<div class="ap-section">
+      <div class="ap-section-title medium">RARE TYPES <span class="count">${rares.length}</span></div>`;
+    for (const r of rares) {
+      const desc = TYPE_DESCRIPTIONS[r.type] || r.type;
+      html += `<div class="ap-item medium">
+        <div class="ap-item-title">${escapeHtml(r.type)} · ${escapeHtml(desc)}</div>
+        <div class="ap-item-desc">Observed in ${r.rate}% of recent snapshots — below rarity threshold. Uncommon platform currently airborne.</div>
+        <div class="ap-item-tags"><span class="event-tag anomaly">RARE</span></div>
+      </div>`;
+    }
+    html += `</div>`;
+  }
+  if (loiterers.length) {
+    html += `<div class="ap-section">
+      <div class="ap-section-title medium">EXTENDED LOITER <span class="count">${loiterers.length}</span></div>`;
+    for (const l of loiterers) {
+      html += `<div class="ap-item medium" data-icao="${l.icao}">
+        <div class="ap-item-title">${escapeHtml(l.callsign)} · ${escapeHtml(l.type || '—')}</div>
+        <div class="ap-item-desc">Held position within ${l.radius} NM over ${l.durMin} min in ${escapeHtml(l.region)}. Pattern consistent with dedicated orbit — ISR, CAP, or refueling anchor.</div>
+        <div class="ap-item-tags"><span class="event-tag anomaly">LOITER</span></div>
+      </div>`;
+    }
+    html += `</div>`;
+  }
+  pane.innerHTML = html;
+  pane.querySelectorAll('.ap-item[data-icao]').forEach(el => {
+    el.addEventListener('click', () => selectAircraft(el.dataset.icao));
+  });
+}
+
+function renderActiveEvents(atTime) {
+  // Could highlight currently-playing event — lightweight hook for now
+}
+
+// NEW v3.0: Jump to event — enter replay at event start
+// UPDATED v4.0: Smooth camera framing to event centroid + auto-play
+function jumpToEvent(evt) {
+  enterReplay(evt.startTime);
+  // Fly camera to event centroid for context
+  if (globeInst && evt.aircraft.length) {
+    const memberStates = evt.aircraft.map(a => acById.get(a.icao)).filter(Boolean);
+    if (memberStates.length) {
+      const cLat = memberStates.reduce((s, a) => s + a.lat, 0) / memberStates.length;
+      const cLon = memberStates.reduce((s, a) => s + a.lon, 0) / memberStates.length;
+      globeInst.pointOfView({ lat: cLat, lng: cLon, altitude: 1.3 }, 1500);
+    }
+  }
+  selectedIcao = evt.aircraft[0] ? evt.aircraft[0].icao : null;
+  if (!isPlaying) {
+    isPlaying = true;
+    document.getElementById('tl-play').textContent = '⏸';
+    lastPlaybackFrame = performance.now();
+  }
+  playbackSpeed = 10;
+  document.getElementById('tl-speed').value = '10';
+  renderFromHistory();
+}
+
+// NEW v3.0: Timeline UI ——————————————————————————————————————
+function updateTimelineUI() {
+  if (!snapshots.length) {
+    document.getElementById('tl-time').textContent = '—';
+    document.getElementById('tl-slider').value = 1000;
+    return;
+  }
+  const first = snapshots[0].t;
+  const last = snapshots[snapshots.length - 1].t;
+  const span = Math.max(1, last - first);
+  const slider = document.getElementById('tl-slider');
+  // UPGRADED v5.0: Full timestamp + human-readable "ago"
+  const fmtFull = (ms) => {
+    const d = new Date(ms);
+    const datePart = d.toISOString().slice(0, 10);
+    const timePart = d.toISOString().slice(11, 19);
+    return `${datePart} ${timePart}Z`;
+  };
+  if (mode === 'LIVE') {
+    slider.value = 1000;
+    document.getElementById('tl-time').textContent = 'LIVE · ' + fmtFull(last);
+  } else {
+    const frac = clamp((replayTime - first) / span, 0, 1);
+    slider.value = Math.round(frac * 1000);
+    const agoSec = Math.max(0, Math.round((last - replayTime) / 1000));
+    let agoStr;
+    if (agoSec < 60) agoStr = agoSec + 's ago';
+    else if (agoSec < 3600) agoStr = Math.floor(agoSec / 60) + 'm ago';
+    else {
+      const h = Math.floor(agoSec / 3600);
+      const m = Math.floor((agoSec % 3600) / 60);
+      agoStr = h + 'h ' + m + 'm ago';
+    }
+    document.getElementById('tl-time').textContent = fmtFull(replayTime) + ' · ' + agoStr;
+  }
+}
+
+function renderTimelineMarks() {
+  if (!snapshots.length) return;
+  const first = snapshots[0].t;
+  const last = snapshots[snapshots.length - 1].t;
+  const span = Math.max(1, last - first);
+  const marks = document.getElementById('tl-marks');
+  let html = '';
+  // Event markers
+  for (const e of detectedEvents) {
+    if (e.startTime < first) continue;
+    const frac = (e.startTime - first) / span;
+    const cls = e.priority <= 1 ? 'critical' : e.priority === 2 ? 'high' : '';
+    html += `<div class="tl-mark ${cls}" style="left:${(frac * 100).toFixed(1)}%" title="${escapeHtml(e.type)}" data-evtid="${e.id}"></div>`;
+  }
+  // NEW v5.0: Operation lifecycle markers
+  const allOps = [...activeOperations.values(), ...operationArchive];
+  for (const op of allOps) {
+    if (!op.timelineMarkers) continue;
+    for (const mk of op.timelineMarkers) {
+      if (mk.t < first || mk.t > last) continue;
+      const frac = (mk.t - first) / span;
+      let cls = '';
+      if (mk.label === 'FORMED') cls = '';
+      else if (mk.label === 'ACTIVATED' || mk.label === 'STABLE') cls = 'high';
+      else if (mk.label === 'FRAGMENTING' || mk.label === 'ENDED') cls = '';
+      if (op.riskLevel === 'CRITICAL') cls = 'critical';
+      html += `<div class="tl-mark ${cls}" style="left:${(frac * 100).toFixed(1)}%; height: 6px; top: 70%;" title="${op.id.toUpperCase()} ${mk.label}" data-opid="${op.id}"></div>`;
+    }
+  }
+  marks.innerHTML = html;
+  marks.querySelectorAll('.tl-mark[data-evtid]').forEach(m => {
+    m.addEventListener('click', () => {
+      const e = detectedEvents.find(x => x.id === m.dataset.evtid);
+      if (e) jumpToEvent(e);
+    });
+  });
+  marks.querySelectorAll('.tl-mark[data-opid]').forEach(m => {
+    m.addEventListener('click', () => {
+      focusOperation(m.dataset.opid);
+      switchTab('operations');
+    });
+  });
+}
+
+function getFiltered() {
+  // In REPLAY, use the historical render state; in LIVE, use the live list.
+  const srcList = (mode === 'REPLAY' && replayRenderState) ? replayRenderState : aircraft;
+  if (!filterText) return srcList;
+  return srcList.filter(a => matchesFilter(a));
+}
+
+function renderList() {
+  const list = document.getElementById('aircraft-list');
+  const filtered = getFiltered().slice().sort((a, b) => (b.altitude || 0) - (a.altitude || 0));
+  document.getElementById('sp-count').textContent = filtered.length;
+
+  if (filtered.length === 0) {
+    list.innerHTML = '<div class="empty">' +
+      (aircraft.length === 0 ? 'NO MIL CONTACTS DETECTED' : 'NO MATCHES') + '</div>';
+    return;
+  }
+
+  // Build set of loitering ICAOs for badging
+  const loiterSet = new Set((baselineResult.loiterers || []).map(l => l.icao));
+
+  list.innerHTML = filtered.map(ac => {
+    const altFt = Math.round(ac.altitude || 0);
+    const speedKt = Math.round(ac.velocity || 0);
+    const isActive = ac.icao === selectedIcao;
+    const altStr = ac.on_ground ? 'GND' : (altFt > 0 ? (altFt / 1000).toFixed(1) + 'K' : '—');
+    const subtitle = ac.type ? `${escapeHtml(ac.type)} · ${escapeHtml(ac.country)}` : escapeHtml(ac.country);
+    const isLoitering = loiterSet.has(ac.icao);
+    const badge = isLoitering ? '<span class="ac-anomaly-badge">LOITER</span>' : '';
+    return `
+      <div class="aircraft-row ${isActive ? 'active' : ''} ${isLoitering ? 'anomalous' : ''}" data-icao="${ac.icao}">
+        <div class="ac-flag">${ac.flag || '🏳️'}</div>
+        <div class="ac-info">
+          <div class="ac-callsign">${escapeHtml(ac.callsign)}${badge}</div>
+          <div class="ac-country">${subtitle}</div>
+        </div>
+        <div class="ac-stats">
+          <div class="ac-alt">${altStr}</div>
+          <div>${speedKt} KT</div>
+        </div>
+      </div>`;
+  }).join('');
+
+  list.querySelectorAll('.aircraft-row').forEach(row => {
+    row.addEventListener('click', () => selectAircraft(row.dataset.icao));
+  });
+}
+
+// ============================================================
+// SELECTION + HOVER
+// ============================================================
+function selectAircraft(icao) {
+  selectedIcao = icao;
+  // In REPLAY mode, the aircraft may not be in acById anymore; find it in replay state
+  let ac = acById.get(icao);
+  if (!ac && mode === 'REPLAY' && replayRenderState) {
+    ac = replayRenderState.find(x => x.icao === icao);
+  }
+  if (ac && globeInst) {
+    const lat = ac.displayLat != null ? ac.displayLat : ac.lat;
+    const lng = ac.displayLng != null ? ac.displayLng : ac.lon;
+    // UPDATED v4.0: Gentle camera easing — preserve current zoom level if already close
+    const currentPOV = globeInst.pointOfView();
+    const targetAlt = Math.max(0.8, Math.min(1.4, currentPOV.altitude * 0.7));
+    globeInst.pointOfView({ lat, lng, altitude: targetAlt }, 1200);
+  }
+  refreshGlobe();
+  renderList();
+}
+
+const hoverEl = document.getElementById('hover-popover');
+function showHover(ac, event) {
+  const altFt = Math.round(ac.altitude || 0);
+  const speedKt = Math.round(ac.velocity || 0);
+  const vrFpm = Math.round(ac.vertical_rate || 0);
+  const hdg = String(Math.round(ac.heading || 0)).padStart(3, '0');
+
+  // NEW v4.0: Compute contextual insights from time-series history
+  const ins = computeInsights(ac.icao, mode === 'REPLAY' ? replayTime : Date.now());
+
+  let contextHtml = '';
+  if (ins) {
+    // Behavior chip
+    const behaviorCls = ins.behaviorLevel === 'warning' ? 'warning' : ins.behaviorLevel === 'alert' ? 'alert' : '';
+    contextHtml += `<div class="ip-section">
+      <div class="ip-behavior ${behaviorCls}">
+        <div class="ip-behavior-dot"></div>
+        ${escapeHtml(ins.behavior)}
+      </div>`;
+
+    // Trends
+    const altDir = ins.altSlope > 200 ? 'up' : ins.altSlope < -200 ? 'down' : 'flat';
+    const altStr = ins.altSlope > 200 ? '↑ climbing ' + Math.abs(Math.round(ins.altSlope)) + ' ft/min'
+                 : ins.altSlope < -200 ? '↓ descending ' + Math.abs(Math.round(ins.altSlope)) + ' ft/min'
+                 : '→ stable';
+    const velDir = ins.velSlope > 2 ? 'up' : ins.velSlope < -2 ? 'down' : 'flat';
+    const velStr = ins.velSlope > 2 ? '↑ accel ' + Math.round(ins.velSlope) + ' kt/min'
+                 : ins.velSlope < -2 ? '↓ decel ' + Math.abs(Math.round(ins.velSlope)) + ' kt/min'
+                 : '→ stable';
+    contextHtml += `
+      <div class="ip-trend"><span class="ip-trend-label">Altitude</span><span class="ip-trend-val ${altDir}">${altStr}</span></div>
+      <div class="ip-trend"><span class="ip-trend-label">Velocity</span><span class="ip-trend-val ${velDir}">${velStr}</span></div>
+      <div class="ip-trend"><span class="ip-trend-label">In region</span><span class="ip-trend-val">${formatDuration(ins.timeInRegionMs)}</span></div>`;
+
+    // Convergence warning
+    if (ins.convergingWith) {
+      contextHtml += `<div class="ip-relative warning">⚠ Converging with ${escapeHtml(ins.convergingWith.callsign)} — ${ins.convergingWith.distNM} NM and closing</div>`;
+    }
+
+    // Relative metrics
+    if (ins.regionPeers >= 3) {
+      const altRel = ins.altDelta > 0 ? `+${(ins.altDelta/1000).toFixed(1)}K ft above` : `${(ins.altDelta/1000).toFixed(1)}K ft below`;
+      const isUnusual = Math.abs(ins.altDelta) > 8000 || Math.abs(ins.velDeltaPct) > 30;
+      contextHtml += `<div class="ip-relative ${isUnusual ? 'warning' : ''}">
+        ${altRel} regional average · Velocity ${ins.velDeltaPct > 0 ? '+' : ''}${ins.velDeltaPct}% vs peers (n=${ins.regionPeers})
+      </div>`;
+    }
+    contextHtml += '</div>';
+  }
+
+  hoverEl.innerHTML = `
+    <div class="ip-callsign">${ac.flag || '🏳️'} ${escapeHtml(ac.callsign)}</div>
+    ${ac.type ? `<div class="ip-row"><span class="ip-label">Type</span><span class="ip-value">${escapeHtml(ac.type)}${ac.typeDesc ? ' · ' + escapeHtml(ac.typeDesc) : ''}</span></div>` : ''}
+    ${ac.registration ? `<div class="ip-row"><span class="ip-label">Reg</span><span class="ip-value">${escapeHtml(ac.registration)}</span></div>` : ''}
+    <div class="ip-row"><span class="ip-label">ICAO</span><span class="ip-value">${ac.icao.toUpperCase()}</span></div>
+    <div class="ip-row"><span class="ip-label">Origin</span><span class="ip-value">${escapeHtml(ac.country)}</span></div>
+    <div class="ip-row"><span class="ip-label">Region</span><span class="ip-value">${escapeHtml(ac.region)}</span></div>
+    <div class="ip-row"><span class="ip-label">Alt</span><span class="ip-value">${ac.on_ground ? 'GROUND' : altFt.toLocaleString() + ' FT'}</span></div>
+    <div class="ip-row"><span class="ip-label">Speed</span><span class="ip-value">${speedKt} KT</span></div>
+    <div class="ip-row"><span class="ip-label">HDG</span><span class="ip-value">${hdg}°</span></div>
+    <div class="ip-row"><span class="ip-label">V/S</span><span class="ip-value">${vrFpm > 0 ? '+' : ''}${vrFpm} FPM</span></div>
+    <div class="ip-row"><span class="ip-label">Squawk</span><span class="ip-value">${ac.squawk}</span></div>
+    ${contextHtml}
+  `;
+  hoverEl.style.display = 'block';
+  positionHover(event);
+  document.addEventListener('mousemove', positionHover);
+}
+function positionHover(event) {
+  if (!hoverEl) return;
+  const x = Math.min(event.clientX + 14, window.innerWidth - 280);
+  const y = Math.min(event.clientY + 14, window.innerHeight - 340);
+  hoverEl.style.left = x + 'px';
+  hoverEl.style.top = y + 'px';
+}
+function hideHover() {
+  hoverEl.style.display = 'none';
+  document.removeEventListener('mousemove', positionHover);
+}
+
+// ============================================================
+// HELPERS
+// ============================================================
+function setApiStatus(level, msg) {
+  const led = document.getElementById('api-led');
+  led.className = 'status-led' + (level !== 'green' ? ' ' + level : '');
+  document.getElementById('api-status').textContent = msg;
+}
+function showNotice(msg) {
+  let n = document.querySelector('.notice');
+  if (n) n.remove();
+  n = document.createElement('div');
+  n.className = 'notice';
+  n.innerHTML = '<strong>⚠ NOTICE:</strong>' + escapeHtml(msg);
+  document.getElementById('map-container').appendChild(n);
+  setTimeout(() => n.remove(), 9000);
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+function updateClock() {
+  const now = new Date();
+  document.getElementById('utc-time').textContent = now.toISOString().slice(11, 19) + 'Z';
+  if (nextPollTime) {
+    const remain = Math.max(0, Math.ceil((nextPollTime - Date.now()) / 1000));
+    document.getElementById('next-poll').textContent = String(remain).padStart(2, '0') + 's';
+  }
+}
+
+// ============================================================
+// EVENTS
+// ============================================================
+document.getElementById('filter-input').addEventListener('input', e => {
+  filterText = e.target.value;
+  renderList();
+  refreshGlobe();
+});
+document.getElementById('refresh-btn').addEventListener('click', () => fetchAircraft());
+document.getElementById('ap-toggle-btn').addEventListener('click', () => {
+  document.getElementById('analysis').classList.toggle('collapsed');
+});
+document.getElementById('rotate-btn').addEventListener('click', () => {
+  autoRotate = !autoRotate;
+  globeInst.controls().autoRotate = autoRotate;
+  document.getElementById('rotate-btn').classList.toggle('active', autoRotate);
+});
+document.getElementById('reset-btn').addEventListener('click', () => {
+  globeInst.pointOfView({ lat: 30, lng: 0, altitude: 2.4 }, 1500);
+  selectedIcao = null;
+  refreshGlobe();
+});
+
+// NEW v3.0: Tab switching in analysis panel (uses switchTab helper)
+document.querySelectorAll('.ap-tab').forEach(tab => {
+  tab.addEventListener('click', () => switchTab(tab.dataset.tab));
+});
+
+// NEW v3.0: Timeline controls — UPGRADED v5.0
+document.getElementById('tl-play').addEventListener('click', togglePlayback);
+document.getElementById('tl-live').addEventListener('click', returnToLive);
+document.getElementById('tl-speed').addEventListener('change', e => {
+  playbackSpeed = parseFloat(e.target.value) || 1;
+  updateFastModeIndicator();
+});
+// NEW v5.0: Jump to start (24h ago) / Jump to now buttons
+document.getElementById('tl-jump-start').addEventListener('click', () => {
+  if (!snapshots.length) return;
+  enterReplay(snapshots[0].t);
+});
+document.getElementById('tl-jump-now').addEventListener('click', returnToLive);
+
+// NEW v5.0: Fast mode indicator — visual cue when playback > 100x
+function updateFastModeIndicator() {
+  const ind = document.getElementById('tl-speed-indicator');
+  const val = document.getElementById('tl-speed-indicator-val');
+  if (!ind || !val) return;
+  if (mode === 'REPLAY' && playbackSpeed >= 100 && isPlaying) {
+    val.textContent = playbackSpeed + '×';
+    ind.classList.add('show');
+  } else {
+    ind.classList.remove('show');
+  }
+}
+
+// NEW v5.0: Keyboard shortcuts — Shift+←/→ for speed, Space to play/pause
+document.addEventListener('keydown', (e) => {
+  // Don't interfere with typing in the filter box
+  if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+  const speeds = [1, 5, 10, 30, 100, 300, 1000];
+  if (e.shiftKey && e.key === 'ArrowRight') {
+    e.preventDefault();
+    const i = speeds.indexOf(playbackSpeed);
+    playbackSpeed = i >= 0 ? speeds[Math.min(speeds.length - 1, i + 1)] : 1;
+    document.getElementById('tl-speed').value = String(playbackSpeed);
+    updateFastModeIndicator();
+  } else if (e.shiftKey && e.key === 'ArrowLeft') {
+    e.preventDefault();
+    const i = speeds.indexOf(playbackSpeed);
+    playbackSpeed = i >= 0 ? speeds[Math.max(0, i - 1)] : 1;
+    document.getElementById('tl-speed').value = String(playbackSpeed);
+    updateFastModeIndicator();
+  } else if (e.key === ' ') {
+    e.preventDefault();
+    togglePlayback();
+  } else if (e.key === 'Home') {
+    e.preventDefault();
+    if (snapshots.length) enterReplay(snapshots[0].t);
+  } else if (e.key === 'End') {
+    e.preventDefault();
+    returnToLive();
+  }
+});
+
+// UPDATED v4.0: Smoother scrub — no jitter at high speeds, animated catch-up
+let scrubRAF = null;
+let scrubTarget = null;
+document.getElementById('tl-slider').addEventListener('input', e => {
+  if (!snapshots.length) return;
+  const first = snapshots[0].t;
+  const last = snapshots[snapshots.length - 1].t;
+  const frac = parseFloat(e.target.value) / 1000;
+  if (frac >= 0.999) {
+    returnToLive();
+    return;
+  }
+  const target = first + frac * (last - first);
+  scrubTarget = target;
+  if (mode !== 'REPLAY') enterReplay(target);
+  // Throttle render via rAF — avoids visual jitter on fast drags
+  if (scrubRAF) return;
+  scrubRAF = requestAnimationFrame(() => {
+    scrubRAF = null;
+    replayTime = scrubTarget;
+    updateTimelineUI();
+    renderFromHistory();
+  });
+});
+
+// ============================================================
+// MAIN
+// ============================================================
+function start() {
+  // Browsers block fetch() from file:// origins. Rather than flood the
+  // console with errors, show a clear message explaining how to fix it.
+  if (window.location.protocol === 'file:') {
+    document.getElementById('file-block').style.display = 'flex';
+    document.getElementById('app').style.display = 'none';
+    return;
+  }
+
+  // Guard against libs failing to load (CDN issue, etc.)
+  if (typeof Globe !== 'function') {
+    document.body.innerHTML = '<div style="padding:40px;color:#ff3344;font-family:monospace;">' +
+      '<h2>globe.gl failed to load from unpkg.com.</h2>' +
+      '<p>Check your internet connection and reload. If you\'re behind a firewall ' +
+      'that blocks unpkg.com, this tool won\'t work without network changes.</p></div>';
+    return;
+  }
+
+  initGlobe();
+  fetchAircraft();
+  setInterval(() => { if (Date.now() >= (nextPollTime || 0)) fetchAircraft(); }, 5000);
+  setInterval(tickInterpolation, 1000 / ANIM_FPS);
+  setInterval(updateClock, 250);
+  // NEW v3.0: Playback loop (runs at 60fps to drive smooth replay)
+  function playbackLoop(nowMs) {
+    stepPlayback(nowMs);
+    requestAnimationFrame(playbackLoop);
+  }
+  requestAnimationFrame(playbackLoop);
+}
+start();
+</script>
+</body>
+</html>
